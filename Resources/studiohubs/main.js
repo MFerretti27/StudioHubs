@@ -2002,6 +2002,7 @@ async function renderStudioHubs(force = false) {
         idSource,
         href: buildStudioHref(studioId, displayName || name, studioId ? [studioId] : []),
         imageUrl: logoUrl,
+        videoUrl,
       });
     }
 

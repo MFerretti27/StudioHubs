@@ -507,6 +507,7 @@
           const checkbox = document.createElement("input");
           checkbox.type = "checkbox";
           checkbox.checked = isEnabled;
+          checkbox.setAttribute("aria-label", `Enable ${studioName}`);
 
           const name = document.createElement("span");
           name.className = "studiohubs-studio-item-name";
@@ -816,6 +817,7 @@
         const checkbox = document.createElement("input");
         checkbox.type = "checkbox";
         checkbox.checked = true;
+        checkbox.setAttribute("aria-label", `Enable ${studioName}`);
 
         const name = document.createElement("span");
         name.className = "studiohubs-studio-item-name";

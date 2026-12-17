@@ -613,43 +613,68 @@ namespace Jellyfin.Plugin.StudioHubs.Controllers
             }
 
             var plugin = StudioHubsPlugin.Instance ?? throw new InvalidOperationException("Plugin not available.");
-            var cfg = plugin.Configuration;
-            cfg.StudioHubVideoEntries ??= new();
-
+            bool isCustomStudio;
+            lock (StudioAssetLock)
+            {
+                isCustomStudio = (plugin.Configuration.StudioHubsCustomStudios ?? new())
+                    .Any(studio => NameEquals(studio, cleanName));
+            }
             var videosDir = plugin.GetStorageDirectory("studio-hub-videos");
-            var existing = cfg.StudioHubVideoEntries.FirstOrDefault(entry => NameEquals(entry?.Name, cleanName));
-            var fileName = $"{SanitizeFileStem(cleanName)}-{Guid.NewGuid():N}{ext}";
+            var fileName = $"{Guid.NewGuid():N}{ext}";
             var targetPath = Path.Combine(videosDir, fileName);
 
-            await using (var stream = new FileStream(targetPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            var created = false;
+            try
             {
+                await using var stream = new FileStream(targetPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                created = true;
                 await file.CopyToAsync(stream, ct).ConfigureAwait(false);
             }
-
-            if (existing is not null)
+            catch
             {
-                DeleteLooseFile(videosDir, existing.FileName);
-                cfg.StudioHubVideoEntries.Remove(existing);
+                if (created)
+                {
+                    DeleteLooseFile(videosDir, fileName);
+                }
+                throw;
             }
 
-            var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            var entry = new StudioHubVideoEntry
+            lock (StudioAssetLock)
             {
-                Name = cleanName,
-                FileName = fileName,
-                UpdatedAtUtc = now,
-                UpdatedBy = adminUser.Username,
-                UpdatedByUserId = adminCheck.UserId.ToString("D")
-            };
+                var cfg = plugin.Configuration;
+                if (isCustomStudio && !(cfg.StudioHubsCustomStudios ?? new()).Any(studio => NameEquals(studio, cleanName)))
+                {
+                    DeleteLooseFile(videosDir, fileName);
+                    return BadRequest(new { ok = false, error = "Save the custom studio before uploading its video." });
+                }
 
-            cfg.StudioHubVideoEntries.Add(entry);
-            cfg.StudioHubVideoEntries = cfg.StudioHubVideoEntries
-                .OrderBy(x => NormalizeCollectionName(x?.Name), StringComparer.OrdinalIgnoreCase)
-                .ToList();
+                cfg.StudioHubVideoEntries ??= new();
+                var existing = cfg.StudioHubVideoEntries.FirstOrDefault(entry => NameEquals(entry?.Name, cleanName));
+                if (existing is not null)
+                {
+                    DeleteLooseFile(videosDir, existing.FileName);
+                    cfg.StudioHubVideoEntries.Remove(existing);
+                }
 
-            plugin.UpdateConfiguration(cfg);
-            NoCache();
-            return Ok(new { ok = true, entry, entries = cfg.StudioHubVideoEntries });
+                var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                var entry = new StudioHubVideoEntry
+                {
+                    Name = cleanName,
+                    FileName = fileName,
+                    UpdatedAtUtc = now,
+                    UpdatedBy = adminUser.Username,
+                    UpdatedByUserId = adminCheck.UserId.ToString("D")
+                };
+
+                cfg.StudioHubVideoEntries.Add(entry);
+                cfg.StudioHubVideoEntries = cfg.StudioHubVideoEntries
+                    .OrderBy(x => NormalizeCollectionName(x?.Name), StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                plugin.UpdateConfiguration(cfg);
+                NoCache();
+                return Ok(new { ok = true, entry, entries = cfg.StudioHubVideoEntries });
+            }
         }
 
         [HttpDelete("video")]
