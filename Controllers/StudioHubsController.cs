@@ -9,6 +9,7 @@ using Jellyfin.Plugin.StudioHubs;
 using Jellyfin.Database.Implementations.Entities;
 using Jellyfin.Database.Implementations.Enums;
 using MediaBrowser.Controller.Library;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using IOFile = System.IO.File;
@@ -23,6 +24,7 @@ namespace Jellyfin.Plugin.StudioHubs.Controllers
         private static readonly string[] AllowedVideoExtensions = { ".mp4", ".webm", ".m4v", ".mov" };
         private static readonly string[] AllowedLogoExtensions = { ".png", ".webp", ".svg", ".jpg", ".jpeg" };
         private static readonly byte[] PngSignature = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+        private static readonly object StudioAssetLock = new();
         private const long MaxStudioHubVideoBytes = 500 * 1024 * 1024;
         private const long MultipartRequestOverheadBytes = 64 * 1024;
         private const long MaxCustomStudioImageBytes = 10 * 1024 * 1024;
@@ -264,10 +266,7 @@ namespace Jellyfin.Plugin.StudioHubs.Controllers
         {
             var plugin = StudioHubsPlugin.Instance ?? throw new InvalidOperationException("Plugin not available.");
             var cfg = plugin.Configuration;
-            if (SanitizeStudioHubAssets(plugin, cfg))
-            {
-                plugin.UpdateConfiguration(cfg);
-            }
+            SanitizeAndSaveStudioHubAssets(plugin, cfg);
 
             NoCache();
             return Ok(new
@@ -437,18 +436,13 @@ namespace Jellyfin.Plugin.StudioHubs.Controllers
         }
 
         [HttpPost("custom-studio-image")]
+        [Authorize(Policy = "RequiresElevation")]
         [RequestSizeLimit(MaxCustomStudioImageBytes + (64 * 1024))]
         public async Task<IActionResult> UploadCustomStudioImage(
             [FromForm] string? name,
             [FromForm] IFormFile? file,
             CancellationToken ct)
         {
-            var adminCheck = TryGetAdminUser();
-            if (adminCheck.Result is not null)
-            {
-                return adminCheck.Result;
-            }
-
             var cleanName = NormalizeCollectionName(name);
             if (string.IsNullOrWhiteSpace(cleanName) || cleanName.Length > 100)
             {
@@ -482,47 +476,61 @@ namespace Jellyfin.Plugin.StudioHubs.Controllers
             }
 
             var plugin = StudioHubsPlugin.Instance ?? throw new InvalidOperationException("Plugin not available.");
-            var cfg = plugin.Configuration;
-            var imageEntries = cfg.StudioHubCustomStudioImageEntries ??= new();
-            var existing = imageEntries.FirstOrDefault(entry => NameEquals(entry?.Name, cleanName));
-            var fileName = $"{SanitizeFileStem(cleanName)}-{Guid.NewGuid():N}.png";
+            var fileName = $"{Guid.NewGuid():N}.png";
             var imagesDir = plugin.GetStorageDirectory("custom-studio-images");
             var targetPath = Path.Combine(imagesDir, fileName);
 
-            await using (var destination = new FileStream(targetPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            var created = false;
+            try
             {
+                await using var destination = new FileStream(targetPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                created = true;
                 await destination.WriteAsync(signature, ct).ConfigureAwait(false);
                 await source.CopyToAsync(destination, ct).ConfigureAwait(false);
             }
-
-            if (existing is not null)
+            catch
             {
-                DeleteLooseFile(imagesDir, existing.FileName);
-                imageEntries.Remove(existing);
+                if (created)
+                {
+                    DeleteLooseFile(imagesDir, fileName);
+                }
+                throw;
             }
 
-            var entry = new StudioHubCustomStudioImageEntry
+            lock (StudioAssetLock)
             {
-                Name = cleanName,
-                FileName = fileName,
-                UpdatedAtUtc = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
-            };
-            imageEntries.Add(entry);
-            plugin.UpdateConfiguration(cfg);
+                var cfg = plugin.Configuration;
+                if (!(cfg.StudioHubsCustomStudios ?? new()).Any(studio => NameEquals(studio, cleanName)))
+                {
+                    DeleteLooseFile(imagesDir, fileName);
+                    return BadRequest(new { ok = false, error = "Save the custom studio before uploading its image." });
+                }
 
-            NoCache();
-            return Ok(new { ok = true, entry, entries = imageEntries });
+                var imageEntries = cfg.StudioHubCustomStudioImageEntries ??= new();
+                foreach (var existing in imageEntries.Where(entry => NameEquals(entry?.Name, cleanName)).ToList())
+                {
+                    DeleteLooseFile(imagesDir, existing.FileName);
+                    imageEntries.Remove(existing);
+                }
+
+                var entry = new StudioHubCustomStudioImageEntry
+                {
+                    Name = cleanName,
+                    FileName = fileName,
+                    UpdatedAtUtc = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+                };
+                imageEntries.Add(entry);
+                plugin.UpdateConfiguration(cfg);
+
+                NoCache();
+                return Ok(new { ok = true, entry, entries = imageEntries.ToList() });
+            }
         }
 
         [HttpDelete("custom-studio-image")]
+        [Authorize(Policy = "RequiresElevation")]
         public IActionResult DeleteCustomStudioImage([FromQuery] string? name)
         {
-            var adminCheck = TryGetAdminUser();
-            if (adminCheck.Result is not null)
-            {
-                return adminCheck.Result;
-            }
-
             var cleanName = NormalizeCollectionName(name);
             if (string.IsNullOrWhiteSpace(cleanName))
             {
@@ -530,20 +538,26 @@ namespace Jellyfin.Plugin.StudioHubs.Controllers
             }
 
             var plugin = StudioHubsPlugin.Instance ?? throw new InvalidOperationException("Plugin not available.");
-            var cfg = plugin.Configuration;
-            var imageEntries = cfg.StudioHubCustomStudioImageEntries ??= new();
-            var existing = imageEntries.FirstOrDefault(entry => NameEquals(entry?.Name, cleanName));
-            if (existing is null)
+            lock (StudioAssetLock)
             {
-                return NotFound(new { ok = false, error = "No custom studio card image is uploaded for this studio." });
+                var cfg = plugin.Configuration;
+                var imageEntries = cfg.StudioHubCustomStudioImageEntries ??= new();
+                var existing = imageEntries.Where(entry => NameEquals(entry?.Name, cleanName)).ToList();
+                if (existing.Count == 0)
+                {
+                    return NotFound(new { ok = false, error = "No custom studio card image is uploaded for this studio." });
+                }
+
+                foreach (var entry in existing)
+                {
+                    DeleteLooseFile(plugin.GetStorageDirectory("custom-studio-images"), entry.FileName);
+                    imageEntries.Remove(entry);
+                }
+                plugin.UpdateConfiguration(cfg);
+
+                NoCache();
+                return Ok(new { ok = true, entries = imageEntries.ToList() });
             }
-
-            DeleteLooseFile(plugin.GetStorageDirectory("custom-studio-images"), existing.FileName);
-            imageEntries.Remove(existing);
-            plugin.UpdateConfiguration(cfg);
-
-            NoCache();
-            return Ok(new { ok = true, entries = imageEntries });
         }
 
         [HttpGet("custom-studio-image/{fileName}")]
@@ -677,10 +691,7 @@ namespace Jellyfin.Plugin.StudioHubs.Controllers
         {
             var plugin = StudioHubsPlugin.Instance ?? throw new InvalidOperationException("Plugin not available.");
             var cfg = plugin.Configuration;
-            if (SanitizeStudioHubAssets(plugin, cfg))
-            {
-                plugin.UpdateConfiguration(cfg);
-            }
+            SanitizeAndSaveStudioHubAssets(plugin, cfg);
 
             NoCache();
             return Ok(new
@@ -775,10 +786,7 @@ namespace Jellyfin.Plugin.StudioHubs.Controllers
 
             var plugin = StudioHubsPlugin.Instance ?? throw new InvalidOperationException("Plugin not available.");
             var cfg = plugin.Configuration;
-            if (SanitizeStudioHubAssets(plugin, cfg))
-            {
-                plugin.UpdateConfiguration(cfg);
-            }
+            SanitizeAndSaveStudioHubAssets(plugin, cfg);
 
             cfg.StudioHubsCustomStudios ??= new();
             var availableStudios = BuildAvailableManagedStudioNames(cfg);
@@ -809,6 +817,7 @@ namespace Jellyfin.Plugin.StudioHubs.Controllers
         }
 
         [HttpPost("studios-manage")]
+        [Authorize(Policy = "RequiresElevation")]
         public IActionResult SaveStudiosManage([FromBody] StudiosManageRequest? request)
         {
             var adminCheck = TryGetAdminUser();
@@ -818,71 +827,73 @@ namespace Jellyfin.Plugin.StudioHubs.Controllers
             }
 
             var plugin = StudioHubsPlugin.Instance ?? throw new InvalidOperationException("Plugin not available.");
-            var cfg = plugin.Configuration;
-
-            var requestedCustomStudios = request?.CustomStudios ?? new();
-            var customStudios = NormalizeManagedStudioNames(requestedCustomStudios);
-            if (requestedCustomStudios.Count > 100 ||
-                customStudios.Count != requestedCustomStudios.Count ||
-                requestedCustomStudios.Any(name => string.IsNullOrWhiteSpace(name) || name.Length > 100) ||
-                customStudios.Any(name => BuiltInManagedStudioNames.Contains(name, StringComparer.OrdinalIgnoreCase)))
+            lock (StudioAssetLock)
             {
-                return BadRequest(new { ok = false, error = "Custom studio names must be unique, non-empty, not match a built-in studio, and at most 100 characters (maximum 100 studios)." });
-            }
+                var cfg = plugin.Configuration;
 
-            cfg.StudioHubsCustomStudios ??= new();
-            var videoEntries = cfg.StudioHubVideoEntries ??= new();
-            var imageEntries = cfg.StudioHubCustomStudioImageEntries ??= new();
-            var removedCustomStudios = (cfg.StudioHubsCustomStudios ?? new())
-                .Except(customStudios, StringComparer.OrdinalIgnoreCase)
-                .ToArray();
-            cfg.StudioHubsCustomStudios = customStudios;
-
-            var availableNames = new HashSet<string>(
-                BuildAvailableManagedStudioNames(cfg),
-                StringComparer.OrdinalIgnoreCase);
-            var requestedOrder = NormalizeManagedStudioNames(request?.StudioOrder ?? new());
-            cfg.StudioHubsEnabledStudios = NormalizeManagedStudioNames(request?.EnabledStudios ?? new())
-                .Where(availableNames.Contains)
-                .ToList();
-            cfg.StudioHubsStudioOrder = requestedOrder
-                .Where(availableNames.Contains)
-                .Concat(BuildAvailableManagedStudioNames(cfg)
-                    .Where(name => !requestedOrder.Contains(name, StringComparer.OrdinalIgnoreCase)))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList();
-
-            foreach (var removedName in removedCustomStudios)
-            {
-                var videoEntry = videoEntries
-                    .FirstOrDefault(entry => NameEquals(entry?.Name, removedName));
-                if (videoEntry is not null)
+                var requestedCustomStudios = request?.CustomStudios ?? cfg.StudioHubsCustomStudios ?? new();
+                var customStudios = NormalizeManagedStudioNames(requestedCustomStudios);
+                if (requestedCustomStudios.Count > 100 ||
+                    customStudios.Count != requestedCustomStudios.Count ||
+                    requestedCustomStudios.Any(name => string.IsNullOrWhiteSpace(name) || name.Length > 100) ||
+                    customStudios.Any(name => BuiltInManagedStudioNames.Contains(name, StringComparer.OrdinalIgnoreCase)))
                 {
-                    DeleteLooseFile(plugin.GetStorageDirectory("studio-hub-videos"), videoEntry.FileName);
-                    videoEntries.Remove(videoEntry);
+                    return BadRequest(new { ok = false, error = "Custom studio names must be unique, non-empty, not match a built-in studio, and at most 100 characters (maximum 100 studios)." });
                 }
 
-                var imageEntry = imageEntries.FirstOrDefault(entry => NameEquals(entry?.Name, removedName));
-                if (imageEntry is not null)
+                cfg.StudioHubsCustomStudios ??= new();
+                var videoEntries = cfg.StudioHubVideoEntries ??= new();
+                var imageEntries = cfg.StudioHubCustomStudioImageEntries ??= new();
+                var removedCustomStudios = (cfg.StudioHubsCustomStudios ?? new())
+                    .Except(customStudios, StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+                cfg.StudioHubsCustomStudios = customStudios;
+
+                var availableNames = new HashSet<string>(
+                    BuildAvailableManagedStudioNames(cfg),
+                    StringComparer.OrdinalIgnoreCase);
+                var requestedOrder = NormalizeManagedStudioNames(request?.StudioOrder ?? new());
+                cfg.StudioHubsEnabledStudios = NormalizeManagedStudioNames(request?.EnabledStudios ?? new())
+                    .Where(availableNames.Contains)
+                    .ToList();
+                cfg.StudioHubsStudioOrder = requestedOrder
+                    .Where(availableNames.Contains)
+                    .Concat(BuildAvailableManagedStudioNames(cfg)
+                        .Where(name => !requestedOrder.Contains(name, StringComparer.OrdinalIgnoreCase)))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                foreach (var removedName in removedCustomStudios)
                 {
-                    DeleteLooseFile(plugin.GetStorageDirectory("custom-studio-images"), imageEntry.FileName);
-                    imageEntries.Remove(imageEntry);
+                    var videoEntry = videoEntries
+                        .FirstOrDefault(entry => NameEquals(entry?.Name, removedName));
+                    if (videoEntry is not null)
+                    {
+                        DeleteLooseFile(plugin.GetStorageDirectory("studio-hub-videos"), videoEntry.FileName);
+                        videoEntries.Remove(videoEntry);
+                    }
+
+                    foreach (var imageEntry in imageEntries.Where(entry => NameEquals(entry?.Name, removedName)).ToList())
+                    {
+                        DeleteLooseFile(plugin.GetStorageDirectory("custom-studio-images"), imageEntry.FileName);
+                        imageEntries.Remove(imageEntry);
+                    }
+
+                    RemoveCollectionNameFromVisibilityEntries(cfg, removedName);
                 }
 
-                RemoveCollectionNameFromVisibilityEntries(cfg, removedName);
+                plugin.UpdateConfiguration(cfg);
+
+                NoCache();
+                return Ok(new
+                {
+                    ok = true,
+                    customStudios = cfg.StudioHubsCustomStudios,
+                    customStudioImageEntries = cfg.StudioHubCustomStudioImageEntries,
+                    enabledStudios = cfg.StudioHubsEnabledStudios,
+                    studioOrder = cfg.StudioHubsStudioOrder
+                });
             }
-
-            plugin.UpdateConfiguration(cfg);
-
-            NoCache();
-            return Ok(new
-            {
-                ok = true,
-                customStudios = cfg.StudioHubsCustomStudios,
-                customStudioImageEntries = cfg.StudioHubCustomStudioImageEntries,
-                enabledStudios = cfg.StudioHubsEnabledStudios,
-                studioOrder = cfg.StudioHubsStudioOrder
-            });
         }
 
         private static List<string> BuildAvailableManagedStudioNames(StudioHubsConfiguration cfg)
@@ -901,7 +912,7 @@ namespace Jellyfin.Plugin.StudioHubs.Controllers
             foreach (var value in values ?? Array.Empty<string>())
             {
                 var name = NormalizeCollectionName(value);
-                if (name.Length is > 0 and <= 100 && seen.Add(name))
+                if (name.Length > 0 && seen.Add(name))
                 {
                     names.Add(name);
                 }
@@ -1137,6 +1148,17 @@ namespace Jellyfin.Plugin.StudioHubs.Controllers
             }
         }
 
+        private static void SanitizeAndSaveStudioHubAssets(StudioHubsPlugin plugin, StudioHubsConfiguration cfg)
+        {
+            lock (StudioAssetLock)
+            {
+                if (SanitizeStudioHubAssets(plugin, cfg))
+                {
+                    plugin.UpdateConfiguration(cfg);
+                }
+            }
+        }
+
         private static bool SanitizeStudioHubAssets(StudioHubsPlugin plugin, StudioHubsConfiguration cfg)
         {
             cfg.StudioHubManualEntries ??= new();
@@ -1229,17 +1251,23 @@ namespace Jellyfin.Plugin.StudioHubs.Controllers
                     continue;
                 }
 
-                entry!.Name = cleanName;
-                entry.FileName = cleanFileName;
+                if (!string.Equals(entry!.Name, cleanName, StringComparison.Ordinal) ||
+                    !string.Equals(entry.FileName, cleanFileName, StringComparison.Ordinal))
+                {
+                    entry.Name = cleanName;
+                    entry.FileName = cleanFileName;
+                    changed = true;
+                }
                 sanitizedCustomImages.Add(entry);
             }
 
-            if (sanitizedCustomImages.Count != cfg.StudioHubCustomStudioImageEntries.Count)
+            var deduplicatedImages = sanitizedCustomImages
+                .GroupBy(entry => NormalizeCollectionName(entry.Name), StringComparer.OrdinalIgnoreCase)
+                .Select(group => group.OrderByDescending(entry => entry.UpdatedAtUtc).First())
+                .ToList();
+            if (deduplicatedImages.Count != cfg.StudioHubCustomStudioImageEntries.Count)
             {
-                cfg.StudioHubCustomStudioImageEntries = sanitizedCustomImages
-                    .GroupBy(entry => NormalizeCollectionName(entry.Name), StringComparer.OrdinalIgnoreCase)
-                    .Select(group => group.OrderByDescending(entry => entry.UpdatedAtUtc).First())
-                    .ToList();
+                cfg.StudioHubCustomStudioImageEntries = deduplicatedImages;
                 changed = true;
             }
 
