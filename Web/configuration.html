@@ -277,24 +277,23 @@
       const statusEl = page.querySelector("#status");
       const saveBtn = page.querySelector("#saveBtn");
 
-      function token() {
-        try { return window.ApiClient?.accessToken?.() || window.ApiClient?._accessToken || ""; } catch { return ""; }
-      }
-
       async function userId() {
-        try {
-          const user = await window.ApiClient?.getCurrentUser?.();
-          return user?.Id || "";
-        } catch {
-          return "";
-        }
+        const client = window.ApiClient;
+        const id = client?.getCurrentUserId?.() || client?._serverInfo?.UserId;
+        if (id) return id;
+        const user = await client?.getCurrentUser?.();
+        return user?.Id || "";
       }
 
       async function headers(withJson = false) {
         const headerBag = { Accept: "application/json" };
-        const accessToken = token();
         const currentUserId = await userId();
-        if (accessToken) headerBag["Authorization"] = `MediaBrowser Token="${accessToken}"`;
+        const client = window.ApiClient;
+        if (!client?.accessToken?.() || typeof client.setRequestHeaders !== "function") {
+          throw new Error("Jellyfin session not available. Refresh the page and sign in again.");
+        }
+        client.setRequestHeaders(headerBag);
+        if (!headerBag.Authorization) throw new Error("Jellyfin could not create an authorization header. Refresh the page and sign in again.");
         if (currentUserId) headerBag["X-Emby-UserId"] = currentUserId;
         if (withJson) headerBag["Content-Type"] = "application/json";
         return headerBag;
@@ -314,6 +313,18 @@
         if (status >= 500) return "The server failed while saving the file (HTTP " + status + "). Check the Jellyfin logs.";
         if (status > 0) return "Upload failed (HTTP " + status + ").";
         return fallback || "The connection failed. Check the server and reverse proxy upload limits, then try again.";
+      }
+
+      function getApiFailureMessage(status, responseText) {
+        if (status === 401) return "HTTP 401: Jellyfin could not authenticate your session. Refresh the page and sign in again.";
+        if (status === 403) return "HTTP 403: Jellyfin denied access. Check that your account is an administrator.";
+        let payload = null;
+        try {
+          payload = JSON.parse(responseText || "");
+        } catch {
+          // Keep the response text when the server does not return JSON.
+        }
+        return String(payload?.error || payload?.message || responseText || "HTTP " + status);
       }
 
       function setStatus(message, ok) {
@@ -401,12 +412,15 @@
             headers: await headers(true),
             body: JSON.stringify(body)
           });
-          if (!res.ok) throw new Error("HTTP " + res.status);
+          if (!res.ok) {
+            const responseText = await res.text();
+            throw new Error(getApiFailureMessage(res.status, responseText));
+          }
           const payload = await res.json();
           applyConfig(payload?.config || body);
           setStatus("Saved.", true);
-        } catch {
-          setStatus("Save failed. Admin permission is required.", false);
+        } catch (error) {
+          setStatus("Save failed: " + String(error?.message || error || "Unknown error."), false);
         }
       }
 
@@ -908,7 +922,7 @@
             body: JSON.stringify(body)
           });
 
-          if (!res.ok) throw new Error("HTTP " + res.status);
+          if (!res.ok) throw new Error(getApiFailureMessage(res.status, await res.text()));
           const payload = await res.json();
           if (!payload?.ok) throw new Error(payload?.error || "API error");
 
@@ -924,8 +938,8 @@
             }
           }
           setStudiosStatus("Studios saved.", true);
-        } catch {
-          setStudiosStatus("Save failed. Admin permission is required.", false);
+        } catch (error) {
+          setStudiosStatus("Save failed: " + String(error?.message || error || "Unknown error."), false);
         } finally {
           saveStudiosBtn.disabled = !studiosLoaded;
         }

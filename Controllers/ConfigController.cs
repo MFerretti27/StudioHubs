@@ -1,8 +1,5 @@
 using System;
 using System.Linq;
-using Jellyfin.Database.Implementations.Entities;
-using Jellyfin.Database.Implementations.Enums;
-using MediaBrowser.Controller.Library;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -27,13 +24,6 @@ public sealed class StudioHubsConfigUpdateDto
 [Route("Plugins/StudioHubs/config")]
 public sealed class ConfigController : ControllerBase
 {
-    private readonly IUserManager _users;
-
-    public ConfigController(IUserManager users)
-    {
-        _users = users;
-    }
-
     [HttpGet]
     [AllowAnonymous]
     public IActionResult Get()
@@ -66,19 +56,9 @@ public sealed class ConfigController : ControllerBase
     }
 
     [HttpPost]
+    [Authorize(Policy = "RequiresElevation")]
     public IActionResult Update([FromBody] StudioHubsConfigUpdateDto? incoming)
     {
-        var user = TryGetRequestUser();
-        if (user.Result is not null)
-        {
-            return user.Result;
-        }
-
-        if (!IsAdminUser(user.User))
-        {
-            return StatusCode(403, new { ok = false, error = "Admin required." });
-        }
-
         var plugin = StudioHubsPlugin.Instance ?? throw new InvalidOperationException("Plugin not available.");
         var cfg = plugin.Configuration;
 
@@ -162,42 +142,6 @@ public sealed class ConfigController : ControllerBase
                 cfg.StudioHubCustomStudioImageEntries
             }
         });
-    }
-
-    private (User? User, IActionResult? Result) TryGetRequestUser()
-    {
-        if (!TryGetRequestUserId(out var userId))
-        {
-            return (null, Unauthorized(new { ok = false, error = "X-Emby-UserId required." }));
-        }
-
-        var user = _users.GetUserById(userId);
-        if (user is null)
-        {
-            return (null, Unauthorized(new { ok = false, error = "User not found." }));
-        }
-
-        return (user, null);
-    }
-
-    private bool TryGetRequestUserId(out Guid userId)
-    {
-        var userIdHeader =
-            Request.Headers["X-Emby-UserId"].FirstOrDefault() ??
-            Request.Headers["X-MediaBrowser-UserId"].FirstOrDefault();
-
-        return Guid.TryParse(userIdHeader, out userId) && userId != Guid.Empty;
-    }
-
-    private static bool IsAdminUser(User? user)
-    {
-        if (user is null)
-        {
-            return false;
-        }
-
-        return user.Permissions.Any(permission =>
-            permission.Kind == PermissionKind.IsAdministrator && permission.Value);
     }
 
     private void NoCache()

@@ -250,20 +250,24 @@ jobs:
         id: release_notes
         env:
           INPUT_NOTES: ${{ github.event.inputs.release_notes }}
+          TAG_NAME: ${{ steps.version.outputs.tag_name }}
+          GH_TOKEN: ${{ secrets.RELEASE_BOT_TOKEN || github.token }}
         shell: bash
         run: |
           set -euo pipefail
 
-          release_body="${INPUT_NOTES//$'\r'/}"
-          if [[ -z "${release_body//[[:space:]]/}" ]]; then
-            release_body="Manual release triggered by @${GITHUB_ACTOR}."
+          notes_file="${RUNNER_TEMP}/studiohubs-release-notes.md"
+          gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
+            -f tag_name="$TAG_NAME" --jq .body > "$notes_file"
+
+          input_notes="${INPUT_NOTES//$'\r'/}"
+          if [[ -n "${input_notes//[[:space:]]/}" ]]; then
+            printf '\n\n%s\n' "$input_notes" >> "$notes_file"
           fi
 
-          {
-            echo "release_body<<EOF"
-            echo "${release_body}"
-            echo "EOF"
-          } >> "$GITHUB_OUTPUT"
+          printf '\n\n## Installation\n\nAdd https://raw.githubusercontent.com/MFerretti27/JellyfinPluginManifest/main/manifest.json under Dashboard > Plugins > Repositories. Install Studio Hubs and restart Jellyfin. Open Dashboard > Plugins > Studio Hubs for settings. The DLL automatically injects the web client; JavaScript Injector is not required.\n\nWhen upgrading a manual Studio Hubs installation, remove the old plugin DLL before installing the new one. Remove any old injected Studio Hubs script to avoid running two copies.\n\nTargets Jellyfin 12.4 / .NET 10. Native apps are not modified. See https://github.com/%s for full instructions.\n' \
+            "$GITHUB_REPOSITORY" >> "$notes_file"
+          echo "notes_file=$notes_file" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub release
         uses: softprops/action-gh-release@v3
@@ -271,6 +275,6 @@ jobs:
           token: ${{ secrets.RELEASE_BOT_TOKEN || github.token }}
           tag_name: ${{ steps.version.outputs.tag_name }}
           name: ${{ steps.version.outputs.tag_name }}
-          body: ${{ steps.release_notes.outputs.release_body }}
+          body_path: ${{ steps.release_notes.outputs.notes_file }}
           generate_release_notes: false
           files: ${{ steps.package.outputs.zip_name }}
