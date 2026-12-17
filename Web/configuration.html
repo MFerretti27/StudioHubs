@@ -294,7 +294,7 @@
         const headerBag = { Accept: "application/json" };
         const accessToken = token();
         const currentUserId = await userId();
-        if (accessToken) headerBag["X-Emby-Token"] = accessToken;
+        if (accessToken) headerBag["Authorization"] = `MediaBrowser Token="${accessToken}"`;
         if (currentUserId) headerBag["X-Emby-UserId"] = currentUserId;
         if (withJson) headerBag["Content-Type"] = "application/json";
         return headerBag;

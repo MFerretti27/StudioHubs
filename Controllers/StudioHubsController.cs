@@ -210,6 +210,7 @@ namespace Jellyfin.Plugin.StudioHubs.Controllers
         }
 
         [HttpPost("collection")]
+        [Authorize(Policy = "RequiresElevation")]
         public IActionResult AddCollection([FromBody] ManualCollectionRequest? request)
         {
             var adminCheck = TryGetAdminUser();
@@ -277,6 +278,7 @@ namespace Jellyfin.Plugin.StudioHubs.Controllers
         }
 
         [HttpDelete("collection")]
+        [Authorize(Policy = "RequiresElevation")]
         public IActionResult DeleteCollection([FromQuery] string? studioId)
         {
             var adminCheck = TryGetAdminUser();
@@ -292,37 +294,40 @@ namespace Jellyfin.Plugin.StudioHubs.Controllers
             }
 
             var plugin = StudioHubsPlugin.Instance ?? throw new InvalidOperationException("Plugin not available.");
-            var cfg = plugin.Configuration;
-            cfg.StudioHubManualEntries ??= new();
-            cfg.StudioHubVideoEntries ??= new();
-
-            var existing = cfg.StudioHubManualEntries.FirstOrDefault(entry => IdEquals(entry?.StudioId, cleanStudioId));
-            if (existing is null)
+            lock (StudioAssetLock)
             {
-                return NotFound(new { ok = false, error = "Manuel koleksiyon bulunamadı." });
+                var cfg = plugin.Configuration;
+                cfg.StudioHubManualEntries ??= new();
+                cfg.StudioHubVideoEntries ??= new();
+
+                var existing = cfg.StudioHubManualEntries.FirstOrDefault(entry => IdEquals(entry?.StudioId, cleanStudioId));
+                if (existing is null)
+                {
+                    return NotFound(new { ok = false, error = "Manuel koleksiyon bulunamadı." });
+                }
+
+                var logosDir = plugin.GetStorageDirectory("studio-hub-logos");
+                DeleteLooseFile(logosDir, existing.LogoFileName);
+
+                var videoEntry = cfg.StudioHubVideoEntries.FirstOrDefault(entry => NameEquals(entry?.Name, existing.Name));
+                if (videoEntry is not null)
+                {
+                    DeleteLooseFile(plugin.GetStorageDirectory("studio-hub-videos"), videoEntry.FileName);
+                    cfg.StudioHubVideoEntries.Remove(videoEntry);
+                }
+
+                RemoveCollectionNameFromVisibilityEntries(cfg, existing.Name);
+                cfg.StudioHubManualEntries.Remove(existing);
+                plugin.UpdateConfiguration(cfg);
+
+                NoCache();
+                return Ok(new
+                {
+                    ok = true,
+                    manualEntries = cfg.StudioHubManualEntries,
+                    videoEntries = cfg.StudioHubVideoEntries
+                });
             }
-
-            var logosDir = plugin.GetStorageDirectory("studio-hub-logos");
-            DeleteLooseFile(logosDir, existing.LogoFileName);
-
-            var videoEntry = cfg.StudioHubVideoEntries.FirstOrDefault(entry => NameEquals(entry?.Name, existing.Name));
-            if (videoEntry is not null)
-            {
-                DeleteLooseFile(plugin.GetStorageDirectory("studio-hub-videos"), videoEntry.FileName);
-                cfg.StudioHubVideoEntries.Remove(videoEntry);
-            }
-
-            RemoveCollectionNameFromVisibilityEntries(cfg, existing.Name);
-            cfg.StudioHubManualEntries.Remove(existing);
-            plugin.UpdateConfiguration(cfg);
-
-            NoCache();
-            return Ok(new
-            {
-                ok = true,
-                manualEntries = cfg.StudioHubManualEntries,
-                videoEntries = cfg.StudioHubVideoEntries
-            });
         }
 
         [HttpPost("logo")]
@@ -695,22 +700,25 @@ namespace Jellyfin.Plugin.StudioHubs.Controllers
             }
 
             var plugin = StudioHubsPlugin.Instance ?? throw new InvalidOperationException("Plugin not available.");
-            var cfg = plugin.Configuration;
-            cfg.StudioHubVideoEntries ??= new();
-
-            var existing = cfg.StudioHubVideoEntries.FirstOrDefault(entry => NameEquals(entry?.Name, cleanName));
-            if (existing is null)
+            lock (StudioAssetLock)
             {
-                return NotFound(new { ok = false, error = "Bu koleksiyon için kayıtlı hover video bulunamadı." });
+                var cfg = plugin.Configuration;
+                cfg.StudioHubVideoEntries ??= new();
+
+                var existing = cfg.StudioHubVideoEntries.FirstOrDefault(entry => NameEquals(entry?.Name, cleanName));
+                if (existing is null)
+                {
+                    return NotFound(new { ok = false, error = "Bu koleksiyon için kayıtlı hover video bulunamadı." });
+                }
+
+                var videosDir = plugin.GetStorageDirectory("studio-hub-videos");
+                DeleteLooseFile(videosDir, existing.FileName);
+                cfg.StudioHubVideoEntries.Remove(existing);
+                plugin.UpdateConfiguration(cfg);
+
+                NoCache();
+                return Ok(new { ok = true, entries = cfg.StudioHubVideoEntries });
             }
-
-            var videosDir = plugin.GetStorageDirectory("studio-hub-videos");
-            DeleteLooseFile(videosDir, existing.FileName);
-            cfg.StudioHubVideoEntries.Remove(existing);
-            plugin.UpdateConfiguration(cfg);
-
-            NoCache();
-            return Ok(new { ok = true, entries = cfg.StudioHubVideoEntries });
         }
 
         [HttpGet("video")]
