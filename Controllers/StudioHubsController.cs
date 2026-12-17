@@ -584,6 +584,7 @@ namespace Jellyfin.Plugin.StudioHubs.Controllers
         }
 
         [HttpPost("video")]
+        [Authorize(Policy = "RequiresElevation")]
         [RequestSizeLimit(MaxStudioHubVideoBytes + MultipartRequestOverheadBytes)]
         [RequestFormLimits(MultipartBodyLengthLimit = MaxStudioHubVideoBytes + MultipartRequestOverheadBytes)]
         public async Task<IActionResult> UploadVideo([FromForm] string? name, [FromForm] IFormFile? file, CancellationToken ct)
@@ -678,6 +679,7 @@ namespace Jellyfin.Plugin.StudioHubs.Controllers
         }
 
         [HttpDelete("video")]
+        [Authorize(Policy = "RequiresElevation")]
         public IActionResult DeleteVideo([FromQuery] string? name)
         {
             var adminCheck = TryGetAdminUser();
