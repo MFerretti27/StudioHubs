@@ -139,6 +139,7 @@
   font-weight: 700;
   font-size: 0.95rem;
   background: linear-gradient(to top, rgba(0, 0, 0, 0.8), transparent);
+  z-index: 1;
 }
 
 .studio-hubs-modal-open {

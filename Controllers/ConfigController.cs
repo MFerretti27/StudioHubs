@@ -56,7 +56,8 @@ public sealed class ConfigController : ControllerBase
                 cfg.StudioHubsInitialHoverPreloadCount,
                 cfg.StudioHubsHomePosition,
                 cfg.StudioHubsPlaceAfter,
-                cfg.StudioHubsPlaceBefore
+                cfg.StudioHubsPlaceBefore,
+                cfg.StudioHubsCustomStudios
             }
         });
     }
@@ -153,7 +154,8 @@ public sealed class ConfigController : ControllerBase
                 cfg.StudioHubsInitialHoverPreloadCount,
                 cfg.StudioHubsHomePosition,
                 cfg.StudioHubsPlaceAfter,
-                cfg.StudioHubsPlaceBefore
+                cfg.StudioHubsPlaceBefore,
+                cfg.StudioHubsCustomStudios
             }
         });
     }

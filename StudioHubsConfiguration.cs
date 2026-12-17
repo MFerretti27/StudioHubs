@@ -50,6 +50,9 @@ public class StudioHubsConfiguration : BasePluginConfiguration
 
     [JsonPropertyName("studioHubsStudioOrder")]
     public List<string> StudioHubsStudioOrder { get; set; } = new();
+
+    [JsonPropertyName("studioHubsCustomStudios")]
+    public List<string> StudioHubsCustomStudios { get; set; } = new();
 }
 
 public class StudioHubVideoEntry

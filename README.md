@@ -1,128 +1,133 @@
-
-# StudioHubs Jellyfin Plugin
-
 <p align="center">
-  <img src="Resources/studiohubs/StudioHubs.png" alt="Studio Hubs Logo" width="600"/>
+  <img src="Resources/studiohubs/StudioHubs.png" alt="Studio Hubs logo" width="100%">
 </p>
 
+<h1 align="center">Studio Hubs</h1>
+
+<p align="center">Browse your Jellyfin library by studio with customizable Home screen cards.</p>
 
 <p align="center">
-  <img src="https://github.com/MFerretti27/StudioHubs/actions/workflows/build.yml/badge.svg?branch=main" alt="Build"/>
-  <img src="https://img.shields.io/github/downloads/MFerretti27/StudioHubs/total?label=Total%20Downloads&logo=github" alt="GitHub Releases"/>
+  <img src="https://img.shields.io/badge/Jellyfin-12.4-AA5CC3?logo=jellyfin&amp;logoColor=white&amp;labelColor=black" alt="Targets Jellyfin 12.4">
+  <img src="https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&amp;logoColor=white&amp;labelColor=black" alt="Built for .NET 10">
+  <a href="https://github.com/MFerretti27/StudioHubs/releases"><img src="https://img.shields.io/github/downloads/MFerretti27/StudioHubs/total?label=downloads&amp;logo=github&amp;labelColor=black&amp;color=00B3A4" alt="Total GitHub release downloads"></a>
+  <a href="https://github.com/MFerretti27/StudioHubs/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/MFerretti27/StudioHubs/build.yml?branch=main&amp;label=checks&amp;logo=github&amp;labelColor=black" alt="Checks on main"></a>
+  <a href="https://github.com/MFerretti27/StudioHubs/commits/main/"><img src="https://img.shields.io/github/last-commit/MFerretti27/StudioHubs/main?label=updated&amp;labelColor=black&amp;color=00A4DC" alt="Last commit on main"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/MFerretti27/StudioHubs?label=license&amp;labelColor=black" alt="MIT license"></a>
+  <a href="https://github.com/MFerretti27/StudioHubs/issues"><img src="https://img.shields.io/github/issues/MFerretti27/StudioHubs?label=issues&amp;logo=github&amp;labelColor=black" alt="Open GitHub issues"></a>
+  <a href="https://github.com/MFerretti27/StudioHubs/stargazers"><img src="https://img.shields.io/github/stars/MFerretti27/StudioHubs?label=stars&amp;logo=github&amp;labelColor=black" alt="GitHub stars"></a>
 </p>
-
-Jellyfin plugin that adds a Studio Hubs row to the Home screen.
-
-
-
-https://github.com/user-attachments/assets/2c126286-2a56-4e2f-aa46-17cf4cd3f631
 
 <p align="center">
-<img width="717" height="418" alt="Screenshot 2026-06-21 at 8 04 25 PM" src="https://github.com/user-attachments/assets/638306ae-96ad-40dd-8384-2f5206aa796a" />
+  <a href="#install">Install</a> ·
+  <a href="#highlights">Highlights</a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#settings">Settings</a> ·
+  <a href="#development">Development</a>
 </p>
 
+Studio Hubs is a Jellyfin plugin that adds a configurable row of studio cards to the Home screen. Select a studio to browse the movies and shows associated with it in your library.
 
-This plugin was extracted from the Studio Hubs functionality in [G-grbz/Jellyfin-MonWUI-Plugin](https://github.com/G-grbz/Jellyfin-MonWUI-Plugin) and focuses/improves only on Studio Hubs behavior.
+Administrators can manage which studios appear and their order. Custom studios can have their own card image and hover video; if no image is uploaded, the studio name is centered on the card.
+
+This plugin was extracted from the Studio Hubs functionality in [G-grbz/Jellyfin-MonWUI-Plugin](https://github.com/G-grbz/Jellyfin-MonWUI-Plugin) and focuses on Studio Hubs behavior.
 
 - Targets .NET 10 and Jellyfin 12.4 (plugin ABI 12.4.0.0).
 
 ## Highlights
 
-- Adds a Studio Hubs row to Home screen with clickable studio cards
-- Uses admin-managed settings for studio visibility and studio order
-- Supports hover videos
-- Optional random order on each Home visit
+- Studio cards on the Jellyfin Home screen, populated from each item's **Studios** metadata.
+- Admin-managed studio visibility and drag-and-drop ordering.
+- Custom studio cards with optional PNG artwork and hover videos.
+- Configurable Home row placement and optional randomized studio order.
 
-## Installation
+## Install
 
-You can install this plugin directly from Jellyfin's plugin catalog by adding this repository manifest URL:
+Install the plugin from Jellyfin's plugin catalog by adding this repository manifest:
 
 ```text
 https://raw.githubusercontent.com/MFerretti27/StudioHubs/main/manifest.json
 ```
 
-Steps:
+1. Sign in to Jellyfin as an administrator.
+2. Open **Dashboard → Plugins → Repositories** and add the manifest URL above.
+3. Open **Catalog**, find **Studio Hubs**, and select **Install**.
+4. Restart Jellyfin if prompted, then refresh Jellyfin Web.
+5. Open **Dashboard → Plugins → Studio Hubs** to configure the plugin.
 
-1. Open Jellyfin as an admin.
-2. Go to Dashboard, Plugins, Repositories.
-3. Click Add and paste the repository URL above.
-4. Save, then go to Catalog.
-5. Find Studio Hubs and click Install.
-6. Restart Jellyfin if prompted.
+## Screenshots
+
+https://github.com/user-attachments/assets/2c126286-2a56-4e2f-aa46-17cf4cd3f631
+
+![Studio Hubs Home screen showing the studio cards](https://github.com/user-attachments/assets/638306ae-96ad-40dd-8384-2f5206aa796a)
 
 ## Settings
 
-Open Admin Dashboard and select **Studio Hubs** under **Plugins** in the sidebar for quick access to settings.
+Open **Dashboard → Plugins → Studio Hubs**. The settings include:
 
-Available settings:
+- Enable or disable hover videos.
+- Randomize studio order on each Home visit.
+- Choose where the Studio Hubs row appears for all users.
 
-- Enable hover video
-- Randomize studio order on each Home visit
-- Home row position for all users (dropdown)
+### Studio management
 
-Studio Management (global, admin-only):
+Studio management is global and administrator-only. You can:
 
-- Enable or disable studios
-- Reorder studios via drag and drop
-- Defaults to all studios enabled when no explicit enabled list is saved
+- Add custom studio cards using the studio name found in your media item's **Studios** metadata.
+- Enable or disable studios and reorder them by dragging them in the list.
+- Upload or replace an MP4, WebM, M4V, or MOV hover video (up to 500 MB) for a custom studio.
+- Upload or remove a PNG card image (up to 10 MB) for a custom studio.
+- Remove a custom studio and its associated uploaded assets.
 
-### Placement behavior
+If a custom studio has no uploaded image, its name is centered on the card. When no explicit enabled-studio list has been saved, all studios are enabled by default.
 
-Choose **At top of Home**, or place Studio Hubs after **My Media**, **Continue Watching**,
-**Latest Media**, **Next Up**, **Continue Listening**, **Continue Reading**, **Live TV**, or
-**Active Recordings**. Section matching uses Jellyfin's translated titles when available.
+### Home row placement
 
-Default placement: after **My Media**. If the selected section is missing from a user's Home,
-placement falls back to My Media, then the first native section, then the top if no sections exist.
+Choose **At top of Home**, or place Studio Hubs after **My Media**, **Continue Watching**, **Latest Media**, **Next Up**, **Continue Listening**, **Continue Reading**, **Live TV**, or **Active Recordings**. Section matching uses Jellyfin's translated titles when available.
 
-This replaces the old free-text placement setting. Existing installations default to **After My Media**;
-select a new position in settings to override it. Legacy placement fields are retained in saved configuration
-for compatibility but no longer control the row.
+The default placement is after **My Media**. If the selected section is missing from a user's Home, placement falls back to My Media, then the first native section, and finally the top if there are no sections.
 
-## Linking a Movie or Show to a Studio
+This replaces the old free-text placement setting. Existing installations default to **After My Media**; select a new position in settings to override it. Legacy placement fields are retained for compatibility but no longer control the row.
 
-Studio Hubs groups your library by the "Studios" field on each item's metadata. If a movie or
-show isn't showing up under the studio you expect:
+## Studio metadata
 
-1. Open the item in Jellyfin and click the pencil (Edit Metadata) icon.
-2. Scroll to the **Studios** field.
-3. Add the studio's name exactly as it appears in the Studio Management list (for example,
-   `Marvel Studios`, `Pixar`, or `Warner Bros. Pictures`).
-4. Save the metadata change.
+Studio Hubs groups your library by the **Studios** field on each item's metadata. To add or correct a studio:
 
-The item should appear on its studio's hub the next time Home refreshes (a page reload forces
-this immediately).
+1. Open the item in Jellyfin and select the pencil (**Edit Metadata**) icon.
+2. Find the **Studios** field.
+3. Add the studio name as it appears in Studio Management (for example, `Marvel Studios`, `Pixar`, or `Warner Bros. Pictures`).
+4. Save the metadata. Refresh Home to see the change.
 
-## Random Order Behavior
+## Development
 
-When Randomize studio order on each Home visit is enabled:
+Build and package locally without creating a release:
 
-- Studio order is reshuffled when a new Home visit starts
+```sh
+bash scripts/build-local.sh
+```
 
-## Developer Documentation
+The script publishes the plugin, checks required files, creates a ZIP, and verifies its contents. By default, it writes the installable package to `dist/local/StudioHubs-v<version>.zip`.
 
-For API endpoints, build output details, and release workflow notes, see:
+For API endpoints, package contents, and release workflow details, see [Developer Notes](docs/DEVELOPER.md).
 
-- [Developer Notes](docs/DEVELOPER.md)
+## Recommended plugins
 
-## Notes
-
-- If Studio Hubs does not appear immediately, refresh the Catalog or restart Jellyfin.
-
----
-
-## License
-
-This project is licensed under the MIT License – see the [LICENSE](LICENSE) file for details.
+- [DailySpotlight](https://github.com/MFerretti27/DailySpotlight)
+- [HomeFusion](https://github.com/MFerretti27/HomeFusion)
+- [Jellyfin Enhanced Search](https://github.com/MFerretti27/JellyfinEnhancedSearch)
+- [Jellyfin Enhanced](https://github.com/n00bcodr/Jellyfin-Enhanced)
+- [Discord Notifier](https://github.com/cedev-1/jellyfin-plugin-DiscordNotifier)
+- Browse more community projects in [Awesome Jellyfin](https://github.com/awesome-jellyfin/awesome-jellyfin)
 
 ## Acknowledgments
 
-- **Jellyfin Team** – For the excellent media server platform
-- **MONWUI** – Original Studio Hubs implementation and inspiration
+- **Jellyfin Team** — for the media server platform.
+- **MONWUI** — for the original Studio Hubs implementation and inspiration. (Deprecated Repo)
 
 ## Support
 
 - **Issues:** [GitHub Issues](../../issues)
-- **Other Amazing Plugins:** [Awesome Jellyfin Repo](https://github.com/awesome-jellyfin/awesome-jellyfin/blob/main/README.md)
-- **Jellyfin Community:** [Official Jellyfin Forums](https://forum.jellyfin.org/)
+- **Community:** [Jellyfin Forums](https://forum.jellyfin.org/)
 
+## License
+
+This project is licensed under the MIT License. See [LICENSE](LICENSE) for details.

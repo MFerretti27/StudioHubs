@@ -38,6 +38,27 @@ namespace Jellyfin.Plugin.StudioHubs.Controllers
             "Netflix",
             "DreamWorks Animation"
         };
+        private static readonly string[] BuiltInManagedStudioNames =
+        {
+            "Netflix",
+            "Disney+",
+            "Apple TV+",
+            "DC",
+            "Marvel Studios",
+            "Pixar",
+            "Walt Disney Pictures",
+            "Warner Bros. Pictures",
+            "Lucasfilm Ltd.",
+            "Columbia Pictures",
+            "Paramount Pictures",
+            "MGM Studios",
+            "Sony Pictures",
+            "DreamWorks Animation",
+            "Lionsgate",
+            "Amazon Prime",
+            "Fox",
+            "Universal"
+        };
         private readonly IUserManager _users;
 
         public StudioHubsController(IUserManager users)
@@ -615,53 +636,26 @@ namespace Jellyfin.Plugin.StudioHubs.Controllers
 
             var plugin = StudioHubsPlugin.Instance ?? throw new InvalidOperationException("Plugin not available.");
             var cfg = plugin.Configuration;
-
-            // Get all available studios from the built-in list and manual entries
-            var availableStudios = new List<string>
-            {
-                "Netflix",
-                "Disney+",
-                "Apple TV+",
-                "DC",
-                "Marvel Studios",
-                "Pixar",
-                "Walt Disney Pictures",
-                "Warner Bros. Pictures",
-                "Lucasfilm Ltd.",
-                "Columbia Pictures",
-                "Paramount Pictures",
-                "MGM Studios",
-                "Sony Pictures",
-                "DreamWorks Animation",
-                "Lionsgate",
-                "Amazon Prime",
-                "Fox",
-                "Universal"
-            };
-
-            // Add manual entries that aren't already in the default list
-            cfg.StudioHubManualEntries ??= new();
-            foreach (var entry in cfg.StudioHubManualEntries)
-            {
-                var name = String.IsNullOrWhiteSpace(entry?.Name) ? "" : entry.Name;
-                if (!string.IsNullOrWhiteSpace(name) && !availableStudios.Any(s => string.Equals(s, name, StringComparison.OrdinalIgnoreCase)))
-                {
-                    availableStudios.Add(name);
-                }
-            }
+            cfg.StudioHubsCustomStudios ??= new();
+            var availableStudios = BuildAvailableManagedStudioNames(cfg);
 
             NoCache();
             return Ok(new
             {
                 ok = true,
                 availableStudios,
+                customStudios = cfg.StudioHubsCustomStudios,
                 enabledStudios = cfg.StudioHubsEnabledStudios ?? new(),
-                studioOrder = cfg.StudioHubsStudioOrder ?? new()
+                studioOrder = cfg.StudioHubsStudioOrder ?? new(),
+                videoEntries = cfg.StudioHubVideoEntries ?? new()
             });
         }
 
         public sealed class StudiosManageRequest
         {
+            [JsonPropertyName("customStudios")]
+            public List<string>? CustomStudios { get; set; }
+
             [JsonPropertyName("enabledStudios")]
             public List<string>? EnabledStudios { get; set; }
 
@@ -681,8 +675,49 @@ namespace Jellyfin.Plugin.StudioHubs.Controllers
             var plugin = StudioHubsPlugin.Instance ?? throw new InvalidOperationException("Plugin not available.");
             var cfg = plugin.Configuration;
 
-            cfg.StudioHubsEnabledStudios = request?.EnabledStudios ?? new();
-            cfg.StudioHubsStudioOrder = request?.StudioOrder ?? new();
+            var requestedCustomStudios = request?.CustomStudios ?? new();
+            var customStudios = NormalizeManagedStudioNames(requestedCustomStudios);
+            if (requestedCustomStudios.Count > 100 ||
+                customStudios.Count != requestedCustomStudios.Count ||
+                requestedCustomStudios.Any(name => string.IsNullOrWhiteSpace(name) || name.Length > 100) ||
+                customStudios.Any(name => BuiltInManagedStudioNames.Contains(name, StringComparer.OrdinalIgnoreCase)))
+            {
+                return BadRequest(new { ok = false, error = "Custom studio names must be unique, non-empty, not match a built-in studio, and at most 100 characters (maximum 100 studios)." });
+            }
+
+            cfg.StudioHubsCustomStudios ??= new();
+            var videoEntries = cfg.StudioHubVideoEntries ??= new();
+            var removedCustomStudios = (cfg.StudioHubsCustomStudios ?? new())
+                .Except(customStudios, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            cfg.StudioHubsCustomStudios = customStudios;
+
+            var availableNames = new HashSet<string>(
+                BuildAvailableManagedStudioNames(cfg),
+                StringComparer.OrdinalIgnoreCase);
+            var requestedOrder = NormalizeManagedStudioNames(request?.StudioOrder ?? new());
+            cfg.StudioHubsEnabledStudios = NormalizeManagedStudioNames(request?.EnabledStudios ?? new())
+                .Where(availableNames.Contains)
+                .ToList();
+            cfg.StudioHubsStudioOrder = requestedOrder
+                .Where(availableNames.Contains)
+                .Concat(BuildAvailableManagedStudioNames(cfg)
+                    .Where(name => !requestedOrder.Contains(name, StringComparer.OrdinalIgnoreCase)))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            foreach (var removedName in removedCustomStudios)
+            {
+                var videoEntry = videoEntries
+                    .FirstOrDefault(entry => NameEquals(entry?.Name, removedName));
+                if (videoEntry is not null)
+                {
+                    DeleteLooseFile(plugin.GetStorageDirectory("studio-hub-videos"), videoEntry.FileName);
+                    videoEntries.Remove(videoEntry);
+                }
+
+                RemoveCollectionNameFromVisibilityEntries(cfg, removedName);
+            }
 
             plugin.UpdateConfiguration(cfg);
 
@@ -690,9 +725,35 @@ namespace Jellyfin.Plugin.StudioHubs.Controllers
             return Ok(new
             {
                 ok = true,
+                customStudios = cfg.StudioHubsCustomStudios,
                 enabledStudios = cfg.StudioHubsEnabledStudios,
                 studioOrder = cfg.StudioHubsStudioOrder
             });
+        }
+
+        private static List<string> BuildAvailableManagedStudioNames(StudioHubsConfiguration cfg)
+        {
+            var names = new List<string>(BuiltInManagedStudioNames);
+            names.AddRange(cfg.StudioHubsCustomStudios ?? new());
+            names.AddRange((cfg.StudioHubManualEntries ?? new List<StudioHubManualEntry>())
+                .Select(entry => entry?.Name ?? string.Empty));
+            return NormalizeManagedStudioNames(names);
+        }
+
+        private static List<string> NormalizeManagedStudioNames(IEnumerable<string>? values)
+        {
+            var names = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var value in values ?? Array.Empty<string>())
+            {
+                var name = NormalizeCollectionName(value);
+                if (name.Length is > 0 and <= 100 && seen.Add(name))
+                {
+                    names.Add(name);
+                }
+            }
+
+            return names;
         }
 
         private static string NormalizeCollectionName(string? value)
@@ -766,6 +827,15 @@ namespace Jellyfin.Plugin.StudioHubs.Controllers
             var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             foreach (var name in DefaultStudioHubNames)
+            {
+                var clean = NormalizeCollectionName(name);
+                if (!string.IsNullOrWhiteSpace(clean))
+                {
+                    allowed.Add(clean);
+                }
+            }
+
+            foreach (var name in cfg.StudioHubsCustomStudios ?? new List<string>())
             {
                 var clean = NormalizeCollectionName(name);
                 if (!string.IsNullOrWhiteSpace(clean))

@@ -261,6 +261,7 @@ async function getCfg() {
       homePosition: String(readCfg("studioHubsHomePosition", "StudioHubsHomePosition", "after-my-media") || "after-my-media").trim(),
       studioHubsStudioOrder: Array.isArray(readCfg("studioHubsStudioOrder", "StudioHubsStudioOrder", [])) ? readCfg("studioHubsStudioOrder", "StudioHubsStudioOrder", []) : [],
       studioHubsEnabledStudios: Array.isArray(readCfg("studioHubsEnabledStudios", "StudioHubsEnabledStudios", [])) ? readCfg("studioHubsEnabledStudios", "StudioHubsEnabledStudios", []) : [],
+      studioHubsCustomStudios: Array.isArray(readCfg("studioHubsCustomStudios", "StudioHubsCustomStudios", [])) ? readCfg("studioHubsCustomStudios", "StudioHubsCustomStudios", []) : [],
     };
     CACHE.configTs = Date.now();
     return CACHE.config;
@@ -1644,6 +1645,13 @@ function createCard(name, studioId, logoUrl, backdropUrl, videoUrl, studioIds = 
     });
   }
 
+  if (!backdropUrl && !logoUrl) {
+    const title = document.createElement("span");
+    title.className = "studio-hub-title";
+    title.textContent = name;
+    a.appendChild(title);
+  }
+
   a.addEventListener("click", (ev) => {
     if (ev.defaultPrevented) return;
     if (ev.button !== 0) return;
@@ -1895,11 +1903,12 @@ async function renderStudioHubs(force = false) {
       mergedOrder = mergedOrder.filter((name) => enabledSet.has(normalizeName(name)));
     }
 
-    // Only render studios that have an explicit image source (manual logo or bundled logo mapping).
+    const customStudioNames = new Set((cfg.studioHubsCustomStudios || []).map(normalizeName));
+    // Custom studios can use a title card when there is no uploaded or bundled logo.
     mergedOrder = mergedOrder.filter((name) => {
       const manual = manualEntries.find((e) => normalizeName(e?.name || e?.Name) === normalizeName(name));
       const hasManualLogo = !!String(manual?.logoFileName || manual?.LogoFileName || "").trim();
-      return hasManualLogo || hasBundledLogo(name);
+      return hasManualLogo || hasBundledLogo(name) || customStudioNames.has(normalizeName(name));
     });
 
     const cardModels = [];

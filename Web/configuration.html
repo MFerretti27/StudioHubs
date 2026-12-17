@@ -60,6 +60,15 @@
       <h2>Studio Management</h2>
       <p class="studiohubs-muted">Configure studios for all users. These settings apply globally.</p>
 
+      <div class="studiohubs-add-studio">
+        <label class="inputLabel" for="newStudioName">Add a studio card</label>
+        <div class="studiohubs-add-studio-controls">
+          <input id="newStudioName" type="text" class="emby-input" maxlength="100" placeholder="Studio name" />
+          <button id="addStudioBtn" type="button" class="raised">Add Studio</button>
+        </div>
+        <div class="fieldDescription">The name should match the Studios metadata on your movies and shows. Save the list to publish the card.</div>
+      </div>
+
       <div id="studiosList" class="studiohubs-studios-list"></div>
 
       <div class="buttonContainer" style="margin-top: 16px;">
@@ -106,6 +115,23 @@
       background: rgba(0, 0, 0, 0.1);
     }
 
+    #StudioHubsConfigPage .studiohubs-add-studio {
+      display: grid;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+
+    #StudioHubsConfigPage .studiohubs-add-studio-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    #StudioHubsConfigPage .studiohubs-add-studio-controls .emby-input {
+      flex: 1 1 240px;
+    }
+
     #StudioHubsConfigPage .studiohubs-studio-item {
       display: flex;
       align-items: center;
@@ -143,6 +169,18 @@
 
     #StudioHubsConfigPage .studiohubs-studio-item-handle:active {
       cursor: grabbing;
+    }
+
+    #StudioHubsConfigPage .studiohubs-studio-item-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    #StudioHubsConfigPage .studiohubs-video-status {
+      color: var(--labelTextColor);
+      font-size: 0.85em;
     }
 
     #StudioHubsConfigPage .studiohubs-studio-item.dragging {
@@ -337,6 +375,9 @@
       const studiosStatusEl = page.querySelector("#studiosStatus");
       const studiosListEl = page.querySelector("#studiosList");
       const saveStudiosBtn = page.querySelector("#saveStudiosBtn");
+      const newStudioNameEl = page.querySelector("#newStudioName");
+      const addStudioBtn = page.querySelector("#addStudioBtn");
+      let customStudioNames = [];
 
       function setStudiosStatus(message, ok) {
         studiosStatusEl.textContent = message || "";
@@ -375,8 +416,9 @@
             const availableStudios = payload?.availableStudios || [];
             const studioOrder = payload?.studioOrder || [];
             const enabledStudios = payload?.enabledStudios || [];
+            customStudioNames = Array.isArray(payload?.customStudios) ? payload.customStudios : [];
 
-            renderStudiosList(availableStudios, studioOrder, enabledStudios);
+            renderStudiosList(availableStudios, studioOrder, enabledStudios, customStudioNames, payload?.videoEntries || []);
             setStudiosStatus("Studios loaded.", true);
             return;
           } catch (e) {
@@ -388,8 +430,9 @@
         setStudiosStatus("Failed to load studios (" + details + ").", false);
       }
 
-      function renderStudiosList(availableStudios, studioOrder, enabledStudios) {
+      function renderStudiosList(availableStudios, studioOrder, enabledStudios, customStudios, videoEntries) {
         const enabledSet = new Set(enabledStudios);
+        const customSet = new Set(customStudios.map((name) => String(name || "").toLowerCase()));
         const allEnabledByDefault = !Array.isArray(enabledStudios) || enabledStudios.length === 0;
 
         studiosListEl.innerHTML = "";
@@ -413,6 +456,7 @@
           item.draggable = true;
           item.dataset.index = i;
           item.dataset.studioName = studioName;
+          item.dataset.customStudio = customSet.has(String(studioName).toLowerCase()) ? "true" : "false";
 
           const checkbox = document.createElement("input");
           checkbox.type = "checkbox";
@@ -428,6 +472,9 @@
 
           item.appendChild(checkbox);
           item.appendChild(name);
+          if (item.dataset.customStudio === "true") {
+            item.appendChild(createCustomStudioActions(studioName, videoEntries));
+          }
           item.appendChild(handle);
 
           // Drag events
@@ -456,6 +503,158 @@
         }
       }
 
+      function createCustomStudioActions(studioName, videoEntries) {
+        const actions = document.createElement("div");
+        actions.className = "studiohubs-studio-item-actions";
+
+        const videoEntry = videoEntries.find((entry) =>
+          String(entry?.name || entry?.Name || "").trim().toLowerCase() === studioName.toLowerCase());
+        const videoStatus = document.createElement("span");
+        videoStatus.className = "studiohubs-video-status";
+        videoStatus.textContent = videoEntry ? "Hover video uploaded" : "No hover video";
+        actions.appendChild(videoStatus);
+
+        const fileInput = document.createElement("input");
+        fileInput.type = "file";
+        fileInput.accept = ".mp4,.webm,.m4v,.mov,video/mp4,video/webm,video/quicktime";
+        fileInput.setAttribute("aria-label", "Upload hover video for " + studioName);
+
+        const uploadButton = document.createElement("button");
+        uploadButton.type = "button";
+        uploadButton.className = "raised";
+        uploadButton.textContent = videoEntry ? "Replace video" : "Upload video";
+        uploadButton.addEventListener("click", async () => {
+          const file = fileInput.files?.[0];
+          if (!file) {
+            videoStatus.textContent = "Choose a video first.";
+            return;
+          }
+
+          videoStatus.textContent = "Uploading...";
+          const form = new FormData();
+          form.append("name", studioName);
+          form.append("file", file);
+          try {
+            const response = await fetch("/Plugins/StudioHubs/studio-hubs/video", {
+              method: "POST",
+              cache: "no-store",
+              headers: await headers(false),
+              body: form
+            });
+            const payload = await response.json();
+            if (!response.ok || !payload?.ok) throw new Error(payload?.error || "HTTP " + response.status);
+            videoStatus.textContent = "Hover video uploaded";
+            uploadButton.textContent = "Replace video";
+            fileInput.value = "";
+          } catch (error) {
+            videoStatus.textContent = "Upload failed: " + String(error?.message || error);
+          }
+        });
+        actions.appendChild(fileInput);
+        actions.appendChild(uploadButton);
+
+        if (videoEntry) {
+          const removeVideoButton = document.createElement("button");
+          removeVideoButton.type = "button";
+          removeVideoButton.className = "raised";
+          removeVideoButton.textContent = "Remove video";
+          removeVideoButton.addEventListener("click", async () => {
+            videoStatus.textContent = "Removing...";
+            try {
+              const response = await fetch("/Plugins/StudioHubs/studio-hubs/video?name=" + encodeURIComponent(studioName), {
+                method: "DELETE",
+                cache: "no-store",
+                headers: await headers(false)
+              });
+              const payload = await response.json();
+              if (!response.ok || !payload?.ok) throw new Error(payload?.error || "HTTP " + response.status);
+              videoStatus.textContent = "No hover video";
+              uploadButton.textContent = "Upload video";
+              removeVideoButton.remove();
+            } catch (error) {
+              videoStatus.textContent = "Could not remove video: " + String(error?.message || error);
+            }
+          });
+          actions.appendChild(removeVideoButton);
+        }
+
+        const removeStudioButton = document.createElement("button");
+        removeStudioButton.type = "button";
+        removeStudioButton.className = "raised";
+        removeStudioButton.textContent = "Remove studio";
+        removeStudioButton.addEventListener("click", () => {
+          actions.closest(".studiohubs-studio-item")?.remove();
+          setStudiosStatus("Studio removed from the list. Save Studio Order to apply.", null);
+        });
+        actions.appendChild(removeStudioButton);
+        return actions;
+      }
+
+      function addStudio() {
+        const studioName = String(newStudioNameEl?.value || "").trim().replace(/\s+/g, " ");
+        if (!studioName) {
+          setStudiosStatus("Enter a studio name first.", false);
+          return;
+        }
+        if (studioName.length > 100) {
+          setStudiosStatus("Studio names must be 100 characters or fewer.", false);
+          return;
+        }
+        if ([...studiosListEl.querySelectorAll(".studiohubs-studio-item")]
+          .some((item) => item.dataset.studioName.toLowerCase() === studioName.toLowerCase())) {
+          setStudiosStatus("That studio is already in the list.", false);
+          return;
+        }
+
+        const item = document.createElement("div");
+        item.className = "studiohubs-studio-item";
+        item.draggable = true;
+        item.dataset.studioName = studioName;
+        item.dataset.customStudio = "true";
+
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.checked = true;
+
+        const name = document.createElement("span");
+        name.className = "studiohubs-studio-item-name";
+        name.textContent = studioName;
+
+        const handle = document.createElement("span");
+        handle.className = "studiohubs-studio-item-handle";
+        handle.textContent = "⋮⋮";
+
+        item.appendChild(checkbox);
+        item.appendChild(name);
+        item.appendChild(createCustomStudioActions(studioName, []));
+        item.appendChild(handle);
+        item.addEventListener("dragstart", (event) => {
+          item.classList.add("dragging");
+          event.dataTransfer.effectAllowed = "move";
+          event.dataTransfer.setData("text/html", item.innerHTML);
+        });
+        item.addEventListener("dragend", () => item.classList.remove("dragging"));
+        item.addEventListener("dragover", (event) => {
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "move";
+          const afterElement = getDragAfterElement(studiosListEl, event.clientY);
+          if (afterElement == null) studiosListEl.appendChild(item);
+          else studiosListEl.insertBefore(item, afterElement);
+        });
+        studiosListEl.appendChild(item);
+        newStudioNameEl.value = "";
+        newStudioNameEl.focus();
+        setStudiosStatus("Studio added. Save Studio Order to apply.", true);
+      }
+
+      addStudioBtn?.addEventListener("click", addStudio);
+      newStudioNameEl?.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          addStudio();
+        }
+      });
+
       function getDragAfterElement(container, y) {
         const draggableElements = [...container.querySelectorAll(".studiohubs-studio-item:not(.dragging)")];
         return draggableElements.reduce((closest, child) => {
@@ -474,6 +673,7 @@
 
         const studioOrder = [];
         const enabledStudios = [];
+        const customStudios = [];
 
         const items = studiosListEl.querySelectorAll(".studiohubs-studio-item");
         for (const item of items) {
@@ -481,12 +681,14 @@
           const isEnabled = item.querySelector("input[type='checkbox']").checked;
 
           studioOrder.push(studioName);
+          if (item.dataset.customStudio === "true") customStudios.push(studioName);
           if (isEnabled) {
             enabledStudios.push(studioName);
           }
         }
 
         const body = {
+          customStudios,
           studioOrder,
           enabledStudios
         };
@@ -503,6 +705,7 @@
           const payload = await res.json();
           if (!payload?.ok) throw new Error(payload?.error || "API error");
 
+          customStudioNames = payload?.customStudios || customStudios;
           setStudiosStatus("Studios saved.", true);
         } catch {
           setStudiosStatus("Save failed. Admin permission is required.", false);
