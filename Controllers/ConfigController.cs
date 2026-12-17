@@ -57,7 +57,10 @@ public sealed class ConfigController : ControllerBase
                 cfg.StudioHubsHomePosition,
                 cfg.StudioHubsPlaceAfter,
                 cfg.StudioHubsPlaceBefore,
-                cfg.StudioHubsCustomStudios
+                cfg.StudioHubsCustomStudios,
+                cfg.StudioHubsEnabledStudios,
+                cfg.StudioHubsStudioOrder,
+                cfg.StudioHubCustomStudioImageEntries
             }
         });
     }
@@ -155,7 +158,8 @@ public sealed class ConfigController : ControllerBase
                 cfg.StudioHubsHomePosition,
                 cfg.StudioHubsPlaceAfter,
                 cfg.StudioHubsPlaceBefore,
-                cfg.StudioHubsCustomStudios
+                cfg.StudioHubsCustomStudios,
+                cfg.StudioHubCustomStudioImageEntries
             }
         });
     }

@@ -172,15 +172,40 @@
     }
 
     #StudioHubsConfigPage .studiohubs-studio-item-actions {
-      display: flex;
-      align-items: center;
+      display: grid;
+      justify-items: start;
       gap: 8px;
+    }
+
+    #StudioHubsConfigPage .studiohubs-upload-groups {
+      display: flex;
+      align-items: flex-start;
+      gap: 28px;
       flex-wrap: wrap;
+    }
+
+    #StudioHubsConfigPage .studiohubs-upload-group {
+      display: grid;
+      justify-items: start;
+      align-content: start;
+      gap: 8px;
+    }
+
+    #StudioHubsConfigPage .studiohubs-remove-studio-group {
+      align-self: center;
     }
 
     #StudioHubsConfigPage .studiohubs-video-status {
       color: var(--labelTextColor);
       font-size: 0.85em;
+      text-align: left;
+    }
+
+    #StudioHubsConfigPage .studiohubs-video-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
     }
 
     #StudioHubsConfigPage .studiohubs-studio-item.dragging {
@@ -273,6 +298,22 @@
         if (currentUserId) headerBag["X-Emby-UserId"] = currentUserId;
         if (withJson) headerBag["Content-Type"] = "application/json";
         return headerBag;
+      }
+
+      function getUploadFailureMessage(status, responseText, fallback) {
+        let payload = null;
+        try {
+          payload = JSON.parse(responseText || "");
+        } catch {
+          // Non-JSON server and proxy responses are handled by status below.
+        }
+
+        if (payload?.error) return String(payload.error);
+        if (status === 413) return "The file is too large for the server or reverse proxy upload limit.";
+        if (status === 401 || status === 403) return "Upload was denied. Check that you are signed in as an administrator.";
+        if (status >= 500) return "The server failed while saving the file (HTTP " + status + "). Check the Jellyfin logs.";
+        if (status > 0) return "Upload failed (HTTP " + status + ").";
+        return fallback || "The connection failed. Check the server and reverse proxy upload limits, then try again.";
       }
 
       function setStatus(message, ok) {
@@ -418,7 +459,7 @@
             const enabledStudios = payload?.enabledStudios || [];
             customStudioNames = Array.isArray(payload?.customStudios) ? payload.customStudios : [];
 
-            renderStudiosList(availableStudios, studioOrder, enabledStudios, customStudioNames, payload?.videoEntries || []);
+            renderStudiosList(availableStudios, studioOrder, enabledStudios, customStudioNames, payload?.videoEntries || [], payload?.customStudioImageEntries || []);
             setStudiosStatus("Studios loaded.", true);
             return;
           } catch (e) {
@@ -430,7 +471,7 @@
         setStudiosStatus("Failed to load studios (" + details + ").", false);
       }
 
-      function renderStudiosList(availableStudios, studioOrder, enabledStudios, customStudios, videoEntries) {
+      function renderStudiosList(availableStudios, studioOrder, enabledStudios, customStudios, videoEntries, imageEntries) {
         const enabledSet = new Set(enabledStudios);
         const customSet = new Set(customStudios.map((name) => String(name || "").toLowerCase()));
         const allEnabledByDefault = !Array.isArray(enabledStudios) || enabledStudios.length === 0;
@@ -473,7 +514,7 @@
           item.appendChild(checkbox);
           item.appendChild(name);
           if (item.dataset.customStudio === "true") {
-            item.appendChild(createCustomStudioActions(studioName, videoEntries));
+            item.appendChild(createCustomStudioActions(studioName, videoEntries, imageEntries));
           }
           item.appendChild(handle);
 
@@ -503,80 +544,227 @@
         }
       }
 
-      function createCustomStudioActions(studioName, videoEntries) {
+      function createCustomStudioActions(studioName, videoEntries, imageEntries) {
         const actions = document.createElement("div");
         actions.className = "studiohubs-studio-item-actions";
+
+        const uploadGroups = document.createElement("div");
+        uploadGroups.className = "studiohubs-upload-groups";
+        const imageGroup = document.createElement("div");
+        imageGroup.className = "studiohubs-upload-group";
+        const videoGroup = document.createElement("div");
+        videoGroup.className = "studiohubs-upload-group";
+        const studioGroup = document.createElement("div");
+        studioGroup.className = "studiohubs-upload-group studiohubs-remove-studio-group";
+        uploadGroups.appendChild(imageGroup);
+        uploadGroups.appendChild(videoGroup);
+        uploadGroups.appendChild(studioGroup);
+        actions.appendChild(uploadGroups);
+
+        const imageEntry = imageEntries.find((entry) =>
+          String(entry?.name || entry?.Name || "").trim().toLowerCase() === studioName.toLowerCase());
+        const imageStatus = document.createElement("span");
+        imageStatus.className = "studiohubs-video-status";
+        imageStatus.textContent = imageEntry ? "Card image uploaded" : "No card image";
+        imageStatus.setAttribute("aria-live", "polite");
+        imageGroup.appendChild(imageStatus);
+
+        const imageInput = document.createElement("input");
+        imageInput.type = "file";
+        imageInput.accept = ".png,image/png";
+        imageInput.setAttribute("aria-label", "Upload PNG card image for " + studioName);
+        imageInput.hidden = true;
+
+        const imageControls = document.createElement("div");
+        imageControls.className = "studiohubs-video-controls";
+        const imageUploadButton = document.createElement("button");
+        imageUploadButton.type = "button";
+        imageUploadButton.className = "raised";
+        imageUploadButton.textContent = imageEntry ? "Replace image" : "Upload PNG image";
+        imageControls.appendChild(imageInput);
+        imageControls.appendChild(imageUploadButton);
+
+        const removeImageButton = document.createElement("button");
+        removeImageButton.type = "button";
+        removeImageButton.className = "raised";
+        removeImageButton.textContent = "Remove image";
+        removeImageButton.hidden = !imageEntry;
+        imageControls.appendChild(removeImageButton);
+        imageGroup.appendChild(imageControls);
+
+        imageUploadButton.addEventListener("click", () => imageInput.click());
+        imageInput.addEventListener("change", async () => {
+          const file = imageInput.files?.[0];
+          if (!file) return;
+          if (file.size > 10 * 1024 * 1024) {
+            imageStatus.textContent = "Upload failed: image is too large. Maximum size is 10 MB.";
+            imageInput.value = "";
+            return;
+          }
+          imageStatus.textContent = "Uploading...";
+          const form = new FormData();
+          form.append("name", studioName);
+          form.append("file", file);
+          try {
+            const response = await fetch("/Plugins/StudioHubs/studio-hubs/custom-studio-image", {
+              method: "POST",
+              cache: "no-store",
+              headers: await headers(false),
+              body: form
+            });
+            const responseText = await response.text();
+            let payload = null;
+            try {
+              payload = JSON.parse(responseText || "{}");
+            } catch {
+              // The response may be generated by Jellyfin or a reverse proxy.
+            }
+            if (!response.ok || !payload?.ok) {
+              throw new Error(getUploadFailureMessage(response.status, responseText));
+            }
+            imageStatus.textContent = "Card image uploaded";
+            imageUploadButton.textContent = "Replace image";
+            removeImageButton.hidden = false;
+            imageInput.value = "";
+          } catch (error) {
+            const reason = error instanceof TypeError
+              ? getUploadFailureMessage(0)
+              : String(error?.message || getUploadFailureMessage(0));
+            imageStatus.textContent = "Upload failed: " + reason;
+            imageInput.value = "";
+          }
+        });
+
+        removeImageButton.addEventListener("click", async () => {
+          imageStatus.textContent = "Removing...";
+          try {
+            const response = await fetch("/Plugins/StudioHubs/studio-hubs/custom-studio-image?name=" + encodeURIComponent(studioName), {
+              method: "DELETE",
+              cache: "no-store",
+              headers: await headers(false)
+            });
+            const payload = await response.json();
+            if (!response.ok || !payload?.ok) throw new Error(payload?.error || "HTTP " + response.status);
+            imageStatus.textContent = "No card image";
+            imageUploadButton.textContent = "Upload PNG image";
+            removeImageButton.hidden = true;
+          } catch (error) {
+            imageStatus.textContent = "Could not remove image: " + String(error?.message || error);
+          }
+        });
 
         const videoEntry = videoEntries.find((entry) =>
           String(entry?.name || entry?.Name || "").trim().toLowerCase() === studioName.toLowerCase());
         const videoStatus = document.createElement("span");
         videoStatus.className = "studiohubs-video-status";
         videoStatus.textContent = videoEntry ? "Hover video uploaded" : "No hover video";
-        actions.appendChild(videoStatus);
+        videoStatus.setAttribute("aria-live", "polite");
+        videoGroup.appendChild(videoStatus);
 
         const fileInput = document.createElement("input");
         fileInput.type = "file";
         fileInput.accept = ".mp4,.webm,.m4v,.mov,video/mp4,video/webm,video/quicktime";
         fileInput.setAttribute("aria-label", "Upload hover video for " + studioName);
+        fileInput.hidden = true;
 
         const uploadButton = document.createElement("button");
         uploadButton.type = "button";
         uploadButton.className = "raised";
         uploadButton.textContent = videoEntry ? "Replace video" : "Upload video";
-        uploadButton.addEventListener("click", async () => {
+
+        const videoControls = document.createElement("div");
+        videoControls.className = "studiohubs-video-controls";
+        videoControls.appendChild(fileInput);
+        videoControls.appendChild(uploadButton);
+
+        const removeVideoButton = document.createElement("button");
+        removeVideoButton.type = "button";
+        removeVideoButton.className = "raised";
+        removeVideoButton.textContent = "Remove video";
+        removeVideoButton.hidden = !videoEntry;
+
+        async function uploadSelectedVideo() {
           const file = fileInput.files?.[0];
           if (!file) {
-            videoStatus.textContent = "Choose a video first.";
             return;
           }
 
-          videoStatus.textContent = "Uploading...";
+          if (file.size > 500 * 1024 * 1024) {
+            videoStatus.textContent = "Choose a video no larger than 500 MB.";
+            fileInput.value = "";
+            return;
+          }
+
+          videoStatus.textContent = "Uploading 0%...";
           const form = new FormData();
           form.append("name", studioName);
           form.append("file", file);
           try {
-            const response = await fetch("/Plugins/StudioHubs/studio-hubs/video", {
-              method: "POST",
-              cache: "no-store",
-              headers: await headers(false),
-              body: form
+            const headerBag = await headers(false);
+            const payload = await new Promise((resolve, reject) => {
+              const request = new XMLHttpRequest();
+              request.open("POST", "/Plugins/StudioHubs/studio-hubs/video");
+              request.setRequestHeader("Accept", "application/json");
+              for (const [key, value] of Object.entries(headerBag)) {
+                if (key.toLowerCase() !== "accept") request.setRequestHeader(key, value);
+              }
+              request.upload.addEventListener("progress", (event) => {
+                if (event.lengthComputable) {
+                  videoStatus.textContent = "Uploading " + Math.floor((event.loaded / event.total) * 100) + "%...";
+                }
+              });
+              request.addEventListener("load", () => {
+                let result = null;
+                try {
+                  result = JSON.parse(request.responseText || "{}");
+                } catch {
+                  // The response may be generated by Jellyfin or a reverse proxy.
+                }
+                if (request.status < 200 || request.status >= 300 || !result?.ok) {
+                  reject(new Error(getUploadFailureMessage(request.status, request.responseText)));
+                  return;
+                }
+                resolve(result);
+              });
+              request.upload.addEventListener("load", () => {
+                videoStatus.textContent = "Upload sent; waiting for server...";
+              });
+              request.addEventListener("error", () => reject(new Error(getUploadFailureMessage(0))));
+              request.addEventListener("abort", () => reject(new Error("Upload was cancelled.")));
+              request.send(form);
             });
-            const payload = await response.json();
-            if (!response.ok || !payload?.ok) throw new Error(payload?.error || "HTTP " + response.status);
             videoStatus.textContent = "Hover video uploaded";
             uploadButton.textContent = "Replace video";
+            removeVideoButton.hidden = false;
             fileInput.value = "";
           } catch (error) {
             videoStatus.textContent = "Upload failed: " + String(error?.message || error);
+            fileInput.value = "";
+          }
+        }
+
+        uploadButton.addEventListener("click", () => fileInput.click());
+        fileInput.addEventListener("change", () => void uploadSelectedVideo());
+        videoControls.appendChild(removeVideoButton);
+        videoGroup.appendChild(videoControls);
+
+        removeVideoButton.addEventListener("click", async () => {
+          videoStatus.textContent = "Removing...";
+          try {
+            const response = await fetch("/Plugins/StudioHubs/studio-hubs/video?name=" + encodeURIComponent(studioName), {
+              method: "DELETE",
+              cache: "no-store",
+              headers: await headers(false)
+            });
+            const payload = await response.json();
+            if (!response.ok || !payload?.ok) throw new Error(payload?.error || "HTTP " + response.status);
+            videoStatus.textContent = "No hover video";
+            uploadButton.textContent = "Upload video";
+            removeVideoButton.hidden = true;
+          } catch (error) {
+            videoStatus.textContent = "Could not remove video: " + String(error?.message || error);
           }
         });
-        actions.appendChild(fileInput);
-        actions.appendChild(uploadButton);
-
-        if (videoEntry) {
-          const removeVideoButton = document.createElement("button");
-          removeVideoButton.type = "button";
-          removeVideoButton.className = "raised";
-          removeVideoButton.textContent = "Remove video";
-          removeVideoButton.addEventListener("click", async () => {
-            videoStatus.textContent = "Removing...";
-            try {
-              const response = await fetch("/Plugins/StudioHubs/studio-hubs/video?name=" + encodeURIComponent(studioName), {
-                method: "DELETE",
-                cache: "no-store",
-                headers: await headers(false)
-              });
-              const payload = await response.json();
-              if (!response.ok || !payload?.ok) throw new Error(payload?.error || "HTTP " + response.status);
-              videoStatus.textContent = "No hover video";
-              uploadButton.textContent = "Upload video";
-              removeVideoButton.remove();
-            } catch (error) {
-              videoStatus.textContent = "Could not remove video: " + String(error?.message || error);
-            }
-          });
-          actions.appendChild(removeVideoButton);
-        }
 
         const removeStudioButton = document.createElement("button");
         removeStudioButton.type = "button";
@@ -586,7 +774,7 @@
           actions.closest(".studiohubs-studio-item")?.remove();
           setStudiosStatus("Studio removed from the list. Save Studio Order to apply.", null);
         });
-        actions.appendChild(removeStudioButton);
+        studioGroup.appendChild(removeStudioButton);
         return actions;
       }
 
@@ -626,7 +814,7 @@
 
         item.appendChild(checkbox);
         item.appendChild(name);
-        item.appendChild(createCustomStudioActions(studioName, []));
+        item.appendChild(createCustomStudioActions(studioName, [], []));
         item.appendChild(handle);
         item.addEventListener("dragstart", (event) => {
           item.classList.add("dragging");

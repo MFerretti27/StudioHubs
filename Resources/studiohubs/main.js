@@ -262,6 +262,7 @@ async function getCfg() {
       studioHubsStudioOrder: Array.isArray(readCfg("studioHubsStudioOrder", "StudioHubsStudioOrder", [])) ? readCfg("studioHubsStudioOrder", "StudioHubsStudioOrder", []) : [],
       studioHubsEnabledStudios: Array.isArray(readCfg("studioHubsEnabledStudios", "StudioHubsEnabledStudios", [])) ? readCfg("studioHubsEnabledStudios", "StudioHubsEnabledStudios", []) : [],
       studioHubsCustomStudios: Array.isArray(readCfg("studioHubsCustomStudios", "StudioHubsCustomStudios", [])) ? readCfg("studioHubsCustomStudios", "StudioHubsCustomStudios", []) : [],
+      studioHubCustomStudioImageEntries: Array.isArray(readCfg("studioHubCustomStudioImageEntries", "StudioHubCustomStudioImageEntries", [])) ? readCfg("studioHubCustomStudioImageEntries", "StudioHubCustomStudioImageEntries", []) : [],
     };
     CACHE.configTs = Date.now();
     return CACHE.config;
@@ -1042,6 +1043,13 @@ function buildLogoUrl(entry) {
   if (!fileName) return null;
   const v = Number(entry?.updatedAtUtc || entry?.UpdatedAtUtc || Date.now());
   return withServer(`/Plugins/StudioHubs/studio-hubs/logo/${encodeURIComponent(fileName)}?v=${encodeURIComponent(v)}`);
+}
+
+function buildCustomStudioImageUrl(entry) {
+  const fileName = String(entry?.fileName || entry?.FileName || "").trim();
+  if (!fileName) return null;
+  const version = Number(entry?.updatedAtUtc || entry?.UpdatedAtUtc || Date.now());
+  return withServer(`/Plugins/StudioHubs/studio-hubs/custom-studio-image/${encodeURIComponent(fileName)}?v=${encodeURIComponent(version)}`);
 }
 
 function buildBundledLogoUrl(name) {
@@ -1887,9 +1895,20 @@ async function renderStudioHubs(force = false) {
     }
 
     // Use admin-configured studio order and visibility (global for all users)
-    const adminStudioOrder = Array.isArray(cfg.studioHubsStudioOrder) && cfg.studioHubsStudioOrder.length > 0
-      ? cfg.studioHubsStudioOrder
-      : DEFAULT_ORDER;
+    const customStudioNames = new Set((cfg.studioHubsCustomStudios || []).map(normalizeName));
+    const adminStudioOrder = [];
+    const orderedStudioNames = new Set();
+    for (const name of [
+      ...(Array.isArray(cfg.studioHubsStudioOrder) ? cfg.studioHubsStudioOrder : []),
+      ...(cfg.studioHubsCustomStudios || []),
+      ...DEFAULT_ORDER,
+    ]) {
+      const key = normalizeName(name);
+      if (key && !orderedStudioNames.has(key)) {
+        orderedStudioNames.add(key);
+        adminStudioOrder.push(name);
+      }
+    }
     const adminEnabledStudios = Array.isArray(cfg.studioHubsEnabledStudios) && cfg.studioHubsEnabledStudios.length > 0
       ? cfg.studioHubsEnabledStudios
       : null;
@@ -1903,7 +1922,6 @@ async function renderStudioHubs(force = false) {
       mergedOrder = mergedOrder.filter((name) => enabledSet.has(normalizeName(name)));
     }
 
-    const customStudioNames = new Set((cfg.studioHubsCustomStudios || []).map(normalizeName));
     // Custom studios can use a title card when there is no uploaded or bundled logo.
     mergedOrder = mergedOrder.filter((name) => {
       const manual = manualEntries.find((e) => normalizeName(e?.name || e?.Name) === normalizeName(name));
@@ -1925,7 +1943,9 @@ async function renderStudioHubs(force = false) {
         idSource = "pending";
       }
 
-      const logoUrl = buildLogoUrl(manual) || buildBundledLogoUrl(displayName || name);
+      const customImageEntry = cfg.studioHubCustomStudioImageEntries.find((entry) =>
+        normalizeName(entry?.name || entry?.Name) === normalizeName(name));
+      const logoUrl = buildCustomStudioImageUrl(customImageEntry) || buildLogoUrl(manual) || buildBundledLogoUrl(displayName || name);
       const videoEntry = videoEntries.find((e) => normalizeName(e?.name || e?.Name) === normalizeName(name));
       const videoUrl = cfg.hoverVideo ? (buildVideoUrl(videoEntry) || buildBundledVideoUrl(displayName || name)) : null;
 

@@ -53,6 +53,9 @@ public class StudioHubsConfiguration : BasePluginConfiguration
 
     [JsonPropertyName("studioHubsCustomStudios")]
     public List<string> StudioHubsCustomStudios { get; set; } = new();
+
+    [JsonPropertyName("studioHubCustomStudioImageEntries")]
+    public List<StudioHubCustomStudioImageEntry> StudioHubCustomStudioImageEntries { get; set; } = new();
 }
 
 public class StudioHubVideoEntry
@@ -71,6 +74,18 @@ public class StudioHubVideoEntry
 
     [JsonPropertyName("updatedByUserId")]
     public string? UpdatedByUserId { get; set; }
+}
+
+public class StudioHubCustomStudioImageEntry
+{
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = string.Empty;
+
+    [JsonPropertyName("fileName")]
+    public string FileName { get; set; } = string.Empty;
+
+    [JsonPropertyName("updatedAtUtc")]
+    public long UpdatedAtUtc { get; set; }
 }
 
 public class StudioHubManualEntry
