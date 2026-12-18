@@ -1508,9 +1508,15 @@ async function openStudioSectionsModal(name, studioId, studioIds = [], bypassAli
     const seriesPromise = fetchStudioItemsByTypes(userId, normalizedIds, "Series")
       .catch(() => [])
       .then(async (series) => {
+        const baseSeries = Array.isArray(series) ? series : [];
+        if (baseSeries.length && isCurrentRequest()) {
+          renderStudioModalGrid(modal.seriesGrid, baseSeries, "No TV shows found for this studio.");
+        }
+        if (baseSeries.length >= STUDIO_MODAL_LIMIT) return baseSeries;
+
         const aliasSeries = await fetchStudioItemsByTypesViaAliases(userId, title, "Series", bypassAliases).catch(() => []);
-        const mergedSeries = mergeUniqueItemsById(Array.isArray(series) ? series : [], aliasSeries);
-        if (isCurrentRequest()) {
+        const mergedSeries = mergeUniqueItemsById(baseSeries, aliasSeries);
+        if (isCurrentRequest() && (!baseSeries.length || mergedSeries.length !== baseSeries.length)) {
           renderStudioModalGrid(modal.seriesGrid, mergedSeries, "No TV shows found for this studio.");
         }
         return mergedSeries;

@@ -97,6 +97,56 @@ async function checkEditor() {
   assert.deepEqual(saved.studioHubAliases, [{ name: "My Studio", aliases: ["Custom alias"] }]);
 }
 
+async function checkTvModal(baseSeries, aliasSeries, closeBeforeAliases = false) {
+  const classes = new Set();
+  const modal = {
+    root: { dataset: {}, classList: {
+      add: value => classes.add(value),
+      contains: value => classes.has(value),
+      remove: value => classes.delete(value)
+    } },
+    moviesGrid: {},
+    seriesGrid: {}
+  };
+  const renders = [];
+  let resolveAliases;
+  let aliasSearches = 0;
+  const aliasPromise = new Promise(resolve => { resolveAliases = resolve; });
+  const modalContext = {
+    STUDIO_MODAL_LIMIT: 48,
+    studioModalRequestSeq: 0,
+    document: { body: { classList: { add() {} } } },
+    getStudioModalElements: () => modal,
+    getCurrentUserIdSafe: async () => "user",
+    normalizeStudioIdList: ids => [...new Set(ids.filter(Boolean))],
+    studioIdListKey: ids => [...ids].sort().join(","),
+    resolveStudioSectionIds: async () => ["studio"],
+    fetchStudioItemsByTypes: async (_user, _ids, type) => type === "Series" ? baseSeries : [],
+    fetchStudioItemsByTypesViaAliases: async (_user, _title, type) => {
+      if (type !== "Series") return [];
+      aliasSearches++;
+      return aliasPromise;
+    },
+    renderStudioModalGrid: (grid, items, text) => {
+      if (grid === modal.seriesGrid) renders.push({ ids: Array.from(items, item => item.Id), text });
+    }
+  };
+  vm.createContext(modalContext);
+  vm.runInContext(
+    slice("function mergeUniqueItemsById(", "function renderStudioModalGrid(") +
+    slice("async function openStudioSectionsModal(", "async function resolveStudioSectionIds("),
+    modalContext
+  );
+  const pending = modalContext.openStudioSectionsModal("Studio", "studio");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(renders.map(render => render.ids), baseSeries.length ? [baseSeries.map(item => item.Id)] : []);
+  assert.equal(aliasSearches, baseSeries.length < 48 ? 1 : 0);
+  if (closeBeforeAliases) classes.delete("is-open");
+  resolveAliases(aliasSeries);
+  await pending;
+  return renders;
+}
+
 async function main() {
   let result = await context.resolveStudioIdsByName("Pixar");
   assert.deepEqual([...result.studioIds].sort(), ["old", "pixar"]);
@@ -130,6 +180,18 @@ async function main() {
   assert.deepEqual([...result.studioIds].sort(), ["old", "pixar"], "shared aliases must remain matched to the original card");
   assert.deepEqual([...context.getStudioSearchTerms("Constructor")], ["Constructor", "constructor alias"]);
   assert.deepEqual([...context.getStudioSearchTerms("__proto__")], ["__proto__", "prototype alias"]);
+  const base = [{ Id: "base" }];
+  const extra = [{ Id: "base" }, { Id: "extra" }];
+  let renders = await checkTvModal(base, extra);
+  assert.deepEqual(renders.map(render => render.ids), [["base"], ["base", "extra"]]);
+  renders = await checkTvModal(base, [{ Id: "base" }]);
+  assert.equal(renders.length, 1, "duplicate alias results must not cause another render");
+  renders = await checkTvModal([], []);
+  assert.equal(renders[0].text, "No TV shows found for this studio.");
+  renders = await checkTvModal(Array.from({ length: 48 }, (_, index) => ({ Id: String(index) })), extra);
+  assert.equal(renders.length, 1, "a full TV grid must not search for aliases");
+  renders = await checkTvModal(base, extra, true);
+  assert.equal(renders.length, 1, "a closed modal must not render late results");
   await checkEditor();
   console.log("Studio alias matching checks passed.");
 }
