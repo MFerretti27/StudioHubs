@@ -50,6 +50,48 @@ const context = {
 vm.createContext(context);
 vm.runInContext(html.slice(start, end), context);
 
+async function checkStudioSave() {
+  const saveStart = html.indexOf("      async function saveStudios()");
+  const saveEnd = html.indexOf('      saveStudiosBtn?.addEventListener("click", saveStudios);', saveStart);
+  assert.ok(saveStart >= 0 && saveEnd > saveStart);
+  const rows = [{ dataset: { studioName: "Removed Studio" } }];
+  const requests = [];
+  let saveStatus = "";
+  const saveContext = {
+    aliasesLoaded: false,
+    studiosLoaded: true,
+    saveStudiosBtn: new Element(),
+    addStudioBtn: new Element(),
+    saveAliasesBtn: new Element(),
+    studiosListEl: { querySelectorAll: selector => selector === ".studiohubs-studio-item" ? [{
+      dataset: { studioName: "Pixar" },
+      querySelector: () => ({ checked: true })
+    }] : [] },
+    aliasListEl: { querySelectorAll: () => rows },
+    removeAliasEntry: name => { rows.splice(rows.findIndex(row => row.dataset.studioName === name), 1); },
+    setStudiosStatus: message => { saveStatus = message; },
+    headers: async () => ({}),
+    fetch: async (url, options) => {
+      requests.push({ url, body: JSON.parse(options.body) });
+      return { ok: true, json: async () => ({ ok: true, customStudios: [] }) };
+    }
+  };
+  vm.createContext(saveContext);
+  vm.runInContext(html.slice(saveStart, saveEnd), saveContext);
+  await saveContext.saveStudios();
+  assert.equal(requests.length, 0, "studio saves must wait for aliases");
+  assert.match(saveStatus, /wait for aliases to load/i);
+  assert.equal(rows.length, 1);
+
+  saveContext.aliasesLoaded = true;
+  await saveContext.saveStudios();
+  assert.equal(requests.length, 1);
+  assert.match(requests[0].url, /\/studios-manage$/);
+  assert.deepEqual(requests[0].body, { customStudios: [], studioOrder: ["Pixar"], enabledStudios: ["Pixar"] });
+  assert.equal(rows.length, 0, "removed studios must not retain alias editors");
+  assert.match(saveStatus, /studios saved/i);
+}
+
 async function main() {
   const pending = new Element();
   pending.className = "studiohubs-studio-item";
@@ -78,6 +120,7 @@ async function main() {
   assert.match(status, /Registration failed/);
   assert.equal(addButton.disabled, false);
   assert.equal(saveButton.disabled, false);
+  await checkStudioSave();
   console.log("Custom studio registration checks passed.");
 }
 

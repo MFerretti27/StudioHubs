@@ -1075,6 +1075,10 @@
       }
 
       async function saveStudios() {
+        if (!aliasesLoaded) {
+          setStudiosStatus("Wait for aliases to load before saving studios.", false);
+          return;
+        }
         if (!studiosLoaded || saveStudiosBtn.disabled) return;
         saveStudiosBtn.disabled = true;
         addStudioBtn.disabled = true;
