@@ -120,7 +120,7 @@ function applyStudioAliases(entries) {
   configuredAliasNames = new Map();
   editedAliasNames = new Set();
   for (const name of new Set([...Object.keys(STUDIO_ALIASES), ...Object.keys(aliasesByName)])) {
-    const normalizeList = (list) => [...new Set((list || []).map(normalizeName))].sort().join("\n");
+    const normalizeList = (list) => [...new Set((Array.isArray(list) ? list : []).map(normalizeName))].sort().join("\n");
     if (normalizeList(STUDIO_ALIASES[name]) !== normalizeList(aliasesByName[name])) editedAliasNames.add(name);
   }
   ALIAS_TO_CANONICAL = new Map();
@@ -1019,6 +1019,7 @@ async function resolveStudioIdsByName(name, bypassAliases = false) {
     let approvedIds = [];
     const canonicalTarget = normalizeName(canonical || name);
     const aliasMatches = exactOnly ? scored.filter(({ score }) => score > 0) : scored.filter(({ studio }) => {
+      if (allowedNames.has(normalizeName(studio?.Name))) return true;
       const studioCanonical = normalizeName(toCanonicalStudioName(studio?.Name || ""));
       return !!studioCanonical && studioCanonical === canonicalTarget;
     });

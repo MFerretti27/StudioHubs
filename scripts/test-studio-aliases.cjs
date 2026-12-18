@@ -119,6 +119,17 @@ async function main() {
   context.applyStudioAliases(null);
   result = await context.resolveStudioIdsByName("Pixar");
   assert.deepEqual([...result.studioIds].sort(), ["old", "pixar"], "default aliases must remain available");
+
+  context.applyStudioAliases([
+    { name: "Pixar", aliases: ["pixar animation studios", "disney pixar"] },
+    { name: "Animation", aliases: ["pixar animation studios"] },
+    { name: "Constructor", aliases: ["constructor alias"] },
+    { name: "__proto__", aliases: ["prototype alias"] }
+  ]);
+  result = await context.resolveStudioIdsByName("Pixar");
+  assert.deepEqual([...result.studioIds].sort(), ["old", "pixar"], "shared aliases must remain matched to the original card");
+  assert.deepEqual([...context.getStudioSearchTerms("Constructor")], ["Constructor", "constructor alias"]);
+  assert.deepEqual([...context.getStudioSearchTerms("__proto__")], ["__proto__", "prototype alias"]);
   await checkEditor();
   console.log("Studio alias matching checks passed.");
 }
