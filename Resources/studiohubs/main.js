@@ -261,6 +261,8 @@ async function getCfg() {
       homePosition: String(readCfg("studioHubsHomePosition", "StudioHubsHomePosition", "after-my-media") || "after-my-media").trim(),
       studioHubsStudioOrder: Array.isArray(readCfg("studioHubsStudioOrder", "StudioHubsStudioOrder", [])) ? readCfg("studioHubsStudioOrder", "StudioHubsStudioOrder", []) : [],
       studioHubsEnabledStudios: Array.isArray(readCfg("studioHubsEnabledStudios", "StudioHubsEnabledStudios", [])) ? readCfg("studioHubsEnabledStudios", "StudioHubsEnabledStudios", []) : [],
+      studioHubsCustomStudios: Array.isArray(readCfg("studioHubsCustomStudios", "StudioHubsCustomStudios", [])) ? readCfg("studioHubsCustomStudios", "StudioHubsCustomStudios", []) : [],
+      studioHubCustomStudioImageEntries: Array.isArray(readCfg("studioHubCustomStudioImageEntries", "StudioHubCustomStudioImageEntries", [])) ? readCfg("studioHubCustomStudioImageEntries", "StudioHubCustomStudioImageEntries", []) : [],
     };
     CACHE.configTs = Date.now();
     return CACHE.config;
@@ -752,11 +754,15 @@ function normalizeNameLoose(value) {
     .trim();
 }
 
-function toCanonicalStudioName(name) {
+function toCanonicalStudioName(name, bypassAliases = false) {
   const raw = String(name || "").trim();
   if (!raw) return "";
 
   const exactKey = raw.toLowerCase();
+  if (bypassAliases) {
+    return CANONICAL_DISPLAY_BY_KEY.get(exactKey) || raw;
+  }
+
   const exact = ALIAS_TO_CANONICAL.get(exactKey);
   if (exact) return exact;
 
@@ -815,12 +821,13 @@ function resolveStudioByName(lookup, name) {
   return lookup.byExact.get(exact) || lookup.byLoose.get(loose) || null;
 }
 
-function scoreStudioCandidateName(studioName, targetName) {
+function scoreStudioCandidateName(studioName, targetName, bypassAliases = false) {
   const studioRaw = String(studioName || "").trim();
-  const targetCanonical = toCanonicalStudioName(targetName);
+  const targetCanonical = toCanonicalStudioName(targetName, bypassAliases);
 
   const studioExact = normalizeName(studioRaw);
   const targetExact = normalizeName(targetCanonical || targetName);
+  if (bypassAliases) return studioExact && studioExact === targetExact ? 10 : 0;
   const studioCanonicalExact = normalizeName(toCanonicalStudioName(studioRaw));
 
   const studioLoose = normalizeNameLoose(studioRaw);
@@ -858,8 +865,9 @@ async function fetchStudioTypeCount(userId, studioId, includeItemTypes) {
   }
 }
 
-function getStudioSearchTerms(name) {
-  const canonical = toCanonicalStudioName(name);
+function getStudioSearchTerms(name, bypassAliases = false) {
+  const canonical = toCanonicalStudioName(name, bypassAliases);
+  if (bypassAliases) return canonical ? [canonical] : [];
   const canonicalKey = normalizeName(canonical);
   const aliases = Array.isArray(STUDIO_ALIASES[canonicalKey]) ? STUDIO_ALIASES[canonicalKey] : [];
 
@@ -885,24 +893,25 @@ async function resolveStudioIdByName(name) {
   return resolved?.primaryId || "";
 }
 
-async function resolveStudioIdsByName(name) {
-  const canonical = toCanonicalStudioName(name);
+async function resolveStudioIdsByName(name, bypassAliases = false) {
+  const canonical = toCanonicalStudioName(name, bypassAliases);
   const key = normalizeName(canonical || name);
+  const cacheKey = bypassAliases ? `custom:${key}` : key;
   if (!key) return { primaryId: "", studioIds: [] };
 
-  if (STUDIO_IDS_BY_NAME_CACHE.has(key)) {
-    const cachedIds = Array.isArray(STUDIO_IDS_BY_NAME_CACHE.get(key))
-      ? STUDIO_IDS_BY_NAME_CACHE.get(key)
+  if (STUDIO_IDS_BY_NAME_CACHE.has(cacheKey)) {
+    const cachedIds = Array.isArray(STUDIO_IDS_BY_NAME_CACHE.get(cacheKey))
+      ? STUDIO_IDS_BY_NAME_CACHE.get(cacheKey)
       : [];
-    const primaryId = String(cachedIds[0] || STUDIO_ID_BY_NAME_CACHE.get(key) || "").trim();
+    const primaryId = String(cachedIds[0] || STUDIO_ID_BY_NAME_CACHE.get(cacheKey) || "").trim();
     return {
       primaryId,
       studioIds: cachedIds.filter(Boolean),
     };
   }
 
-  if (STUDIO_ID_BY_NAME_CACHE.has(key)) {
-    const cachedPrimary = String(STUDIO_ID_BY_NAME_CACHE.get(key) || "").trim();
+  if (STUDIO_ID_BY_NAME_CACHE.has(cacheKey)) {
+    const cachedPrimary = String(STUDIO_ID_BY_NAME_CACHE.get(cacheKey) || "").trim();
     return {
       primaryId: cachedPrimary,
       studioIds: cachedPrimary ? [cachedPrimary] : [],
@@ -910,7 +919,7 @@ async function resolveStudioIdsByName(name) {
   }
 
   try {
-    const terms = getStudioSearchTerms(canonical || name);
+    const terms = getStudioSearchTerms(canonical || name, bypassAliases);
     const payloads = await Promise.all(terms.map(async (searchTerm) => {
       const qs = new URLSearchParams({
         Recursive: "true",
@@ -967,22 +976,24 @@ async function resolveStudioIdsByName(name) {
     }
 
     if (!allItems.length) {
-      STUDIO_ID_BY_NAME_CACHE.set(key, "");
-      STUDIO_IDS_BY_NAME_CACHE.set(key, []);
+      STUDIO_ID_BY_NAME_CACHE.set(cacheKey, "");
+      STUDIO_IDS_BY_NAME_CACHE.set(cacheKey, []);
       return { primaryId: "", studioIds: [] };
     }
 
     const scored = allItems
       .map((studio) => ({
         studio,
-        score: scoreStudioCandidateName(studio?.Name, canonical || name),
+        score: scoreStudioCandidateName(studio?.Name, canonical || name, bypassAliases),
       }))
       .sort((a, b) => b.score - a.score);
 
-    let chosen = scored[0]?.studio || null;
+    let chosen = bypassAliases
+      ? scored.find(({ score }) => score > 0)?.studio || null
+      : scored[0]?.studio || null;
     let approvedIds = [];
     const canonicalTarget = normalizeName(canonical || name);
-    const aliasMatches = scored.filter(({ studio }) => {
+    const aliasMatches = bypassAliases ? [] : scored.filter(({ studio }) => {
       const studioCanonical = normalizeName(toCanonicalStudioName(studio?.Name || ""));
       return !!studioCanonical && studioCanonical === canonicalTarget;
     });
@@ -995,8 +1006,8 @@ async function resolveStudioIdsByName(name) {
         .filter(Boolean);
     }
 
-    const lookup = buildStudioLookup(allItems);
-    const fallback = resolveStudioByName(lookup, canonical || name);
+    const lookup = bypassAliases ? null : buildStudioLookup(allItems);
+    const fallback = bypassAliases ? null : resolveStudioByName(lookup, canonical || name);
     const id = String(chosen?.Id || fallback?.Id || "").trim();
 
     if (!approvedIds.length && id) {
@@ -1004,15 +1015,15 @@ async function resolveStudioIdsByName(name) {
     }
 
     const uniqueApprovedIds = Array.from(new Set(approvedIds.filter(Boolean)));
-    STUDIO_ID_BY_NAME_CACHE.set(key, id);
-    STUDIO_IDS_BY_NAME_CACHE.set(key, uniqueApprovedIds);
+    STUDIO_ID_BY_NAME_CACHE.set(cacheKey, id);
+    STUDIO_IDS_BY_NAME_CACHE.set(cacheKey, uniqueApprovedIds);
     return {
       primaryId: id,
       studioIds: uniqueApprovedIds,
     };
   } catch {
-    STUDIO_ID_BY_NAME_CACHE.set(key, "");
-    STUDIO_IDS_BY_NAME_CACHE.set(key, []);
+    STUDIO_ID_BY_NAME_CACHE.set(cacheKey, "");
+    STUDIO_IDS_BY_NAME_CACHE.set(cacheKey, []);
     return { primaryId: "", studioIds: [] };
   }
 }
@@ -1043,8 +1054,15 @@ function buildLogoUrl(entry) {
   return withServer(`/Plugins/StudioHubs/studio-hubs/logo/${encodeURIComponent(fileName)}?v=${encodeURIComponent(v)}`);
 }
 
-function buildBundledLogoUrl(name) {
-  const canonical = toCanonicalStudioName(name);
+function buildCustomStudioImageUrl(entry) {
+  const fileName = String(entry?.fileName || entry?.FileName || "").trim();
+  if (!fileName) return null;
+  const version = Number(entry?.updatedAtUtc || entry?.UpdatedAtUtc || Date.now());
+  return withServer(`/Plugins/StudioHubs/studio-hubs/custom-studio-image/${encodeURIComponent(fileName)}?v=${encodeURIComponent(version)}`);
+}
+
+function buildBundledLogoUrl(name, bypassAliases = false) {
+  const canonical = toCanonicalStudioName(name, bypassAliases);
   const slug = getStudioMapValue(STUDIO_LOGO_SLUGS, canonical) || getStudioMapValue(STUDIO_LOGO_SLUGS, name);
   if (!slug) return null;
   const resolveMappedExtension = (studioName) => {
@@ -1074,8 +1092,8 @@ function buildBundledLogoUrl(name) {
   return withServer(`/studiohubs/studios/${encodeURIComponent(slug)}.${encodeURIComponent(extension || "webp")}`);
 }
 
-function hasBundledLogo(name) {
-  const canonical = toCanonicalStudioName(name);
+function hasBundledLogo(name, bypassAliases = false) {
+  const canonical = toCanonicalStudioName(name, bypassAliases);
   const slug = getStudioMapValue(STUDIO_LOGO_SLUGS, canonical) || getStudioMapValue(STUDIO_LOGO_SLUGS, name);
   return !!slug;
 }
@@ -1099,8 +1117,8 @@ function buildVideoUrl(entry) {
   return withServer(`/Plugins/StudioHubs/studio-hubs/video/${encodeURIComponent(fileName)}?v=${encodeURIComponent(v)}`);
 }
 
-function buildBundledVideoUrl(name) {
-  const canonical = toCanonicalStudioName(name);
+function buildBundledVideoUrl(name, bypassAliases = false) {
+  const canonical = toCanonicalStudioName(name, bypassAliases);
   const slug = getStudioMapValue(STUDIO_VIDEO_SLUGS, canonical) || getStudioMapValue(STUDIO_VIDEO_SLUGS, name);
   if (!slug) return null;
   return withServer(`/studiohubs/videos/${encodeURIComponent(slug)}.mp4`);
@@ -1282,11 +1300,11 @@ async function fetchStudioItemsByTypes(userId, studioIds, includeItemTypes) {
   return request;
 }
 
-async function fetchStudioItemsByTypesViaAliases(userId, studioName, includeItemTypes) {
+async function fetchStudioItemsByTypesViaAliases(userId, studioName, includeItemTypes, bypassAliases = false) {
   if (!userId) return [];
 
-  const canonicalTarget = normalizeName(toCanonicalStudioName(studioName));
-  const terms = getStudioSearchTerms(studioName);
+  const canonicalTarget = normalizeName(toCanonicalStudioName(studioName, bypassAliases));
+  const terms = getStudioSearchTerms(studioName, bypassAliases);
   if (!canonicalTarget || !terms.length) return [];
 
   const payloads = await Promise.all(terms.map(async (term) => {
@@ -1317,6 +1335,7 @@ async function fetchStudioItemsByTypesViaAliases(userId, studioName, includeItem
 
       const studioMatch = Array.isArray(item?.Studios) && item.Studios.some((studio) => {
         const studioRaw = normalizeName(studio?.Name || "");
+        if (bypassAliases) return studioRaw === canonicalTarget;
         const studioCanonical = normalizeName(toCanonicalStudioName(studio?.Name || ""));
         return (
           (!!studioRaw && aliasMatchSet.has(studioRaw)) ||
@@ -1396,7 +1415,7 @@ function renderStudioModalGrid(gridEl, items, emptyText) {
   }
 }
 
-async function openStudioSectionsModal(name, studioId, studioIds = []) {
+async function openStudioSectionsModal(name, studioId, studioIds = [], bypassAliases = false) {
   const modal = getStudioModalElements();
   if (!modal?.root || !modal.moviesGrid || !modal.seriesGrid) return;
   const requestSeq = ++studioModalRequestSeq;
@@ -1416,7 +1435,7 @@ async function openStudioSectionsModal(name, studioId, studioIds = []) {
     String(studioId || "").trim(),
     ...(Array.isArray(studioIds) ? studioIds : []),
   ]);
-  const resolvedIdsPromise = resolveStudioSectionIds(title, studioId, studioIds)
+  const resolvedIdsPromise = resolveStudioSectionIds(title, studioId, studioIds, bypassAliases)
     .catch(() => []);
 
   const userId = await getCurrentUserIdSafe().catch(() => "");
@@ -1447,7 +1466,7 @@ async function openStudioSectionsModal(name, studioId, studioIds = []) {
           renderStudioModalGrid(modal.moviesGrid, baseMovies, "No movies found for this studio.");
         }
 
-        const aliasMovies = await fetchStudioItemsByTypesViaAliases(userId, title, "Movie").catch(() => []);
+        const aliasMovies = await fetchStudioItemsByTypesViaAliases(userId, title, "Movie", bypassAliases).catch(() => []);
         const mergedMovies = mergeUniqueItemsById(baseMovies, aliasMovies);
 
         if (isCurrentRequest()) {
@@ -1493,13 +1512,13 @@ async function openStudioSectionsModal(name, studioId, studioIds = []) {
   }
 }
 
-async function resolveStudioSectionIds(name, studioId, studioIds = []) {
+async function resolveStudioSectionIds(name, studioId, studioIds = [], bypassAliases = false) {
   const seedIds = Array.from(new Set([
     String(studioId || "").trim(),
     ...(Array.isArray(studioIds) ? studioIds : []).map((x) => String(x || "").trim()),
   ].filter(Boolean)));
 
-  const resolvedByName = await resolveStudioIdsByName(name).catch(() => ({ studioIds: [] }));
+  const resolvedByName = await resolveStudioIdsByName(name, bypassAliases).catch(() => ({ studioIds: [] }));
   return Array.from(new Set([
     ...seedIds,
     ...(Array.isArray(resolvedByName?.studioIds) ? resolvedByName.studioIds : [])
@@ -1600,13 +1619,14 @@ async function prefetchStudioSections(name, studioId, studioIds = []) {
   ]);
 }
 
-function createCard(name, studioId, logoUrl, backdropUrl, videoUrl, studioIds = []) {
+function createCard(name, studioId, logoUrl, backdropUrl, videoUrl, studioIds = [], isCustomStudio = false) {
   const a = document.createElement("a");
   a.className = "studio-hub-card";
   a.href = buildStudioHref(studioId, name, studioIds);
   a.dataset.studioName = String(name || "");
   a.dataset.studioId = String(studioId || "");
   a.dataset.studioIds = Array.isArray(studioIds) ? studioIds.join(",") : "";
+  a.dataset.studioCustom = isCustomStudio ? "1" : "0";
   a.dataset.hrefSource = studioId ? "studioId" : "search";
   a.dataset.studioPending = studioId ? "0" : "1";
   a.setAttribute("aria-label", name);
@@ -1644,6 +1664,13 @@ function createCard(name, studioId, logoUrl, backdropUrl, videoUrl, studioIds = 
     });
   }
 
+  if (!backdropUrl && !logoUrl) {
+    const title = document.createElement("span");
+    title.className = "studio-hub-title";
+    title.textContent = name;
+    a.appendChild(title);
+  }
+
   a.addEventListener("click", (ev) => {
     if (ev.defaultPrevented) return;
     if (ev.button !== 0) return;
@@ -1658,7 +1685,12 @@ function createCard(name, studioId, logoUrl, backdropUrl, videoUrl, studioIds = 
       .map((x) => String(x || "").trim())
       .filter(Boolean);
 
-    void openStudioSectionsModal(liveName || name, liveStudioId || studioId, liveStudioIds.length ? liveStudioIds : studioIds);
+    void openStudioSectionsModal(
+      liveName || name,
+      liveStudioId || studioId,
+      liveStudioIds.length ? liveStudioIds : studioIds,
+      a.dataset.studioCustom === "1",
+    );
   });
 
   return a;
@@ -1675,12 +1707,16 @@ async function resolvePendingCardLinks(row) {
     const rawName = String(card.dataset.studioName || card.getAttribute("aria-label") || "").trim();
     const key = normalizeName(rawName);
     if (!key) continue;
-    if (!nameKeys.has(key)) nameKeys.set(key, rawName);
+    if (!nameKeys.has(key)) nameKeys.set(key, {
+      name: rawName,
+      bypassAliases: card.dataset.studioCustom === "1",
+    });
   }
 
   const resolvedByKey = new Map();
-  await Promise.all(Array.from(nameKeys.entries()).map(async ([key, rawName]) => {
-    const resolved = await resolveStudioIdsByName(rawName).catch(() => ({ primaryId: "", studioIds: [] }));
+  await Promise.all(Array.from(nameKeys.entries()).map(async ([key, entry]) => {
+    const resolved = await resolveStudioIdsByName(entry.name, entry.bypassAliases)
+      .catch(() => ({ primaryId: "", studioIds: [] }));
     resolvedByKey.set(key, {
       primaryId: String(resolved?.primaryId || "").trim(),
       studioIds: Array.isArray(resolved?.studioIds)
@@ -1879,9 +1915,20 @@ async function renderStudioHubs(force = false) {
     }
 
     // Use admin-configured studio order and visibility (global for all users)
-    const adminStudioOrder = Array.isArray(cfg.studioHubsStudioOrder) && cfg.studioHubsStudioOrder.length > 0
-      ? cfg.studioHubsStudioOrder
-      : DEFAULT_ORDER;
+    const customStudioNames = new Set((cfg.studioHubsCustomStudios || []).map(normalizeName));
+    const adminStudioOrder = [];
+    const orderedStudioNames = new Set();
+    for (const name of [
+      ...(Array.isArray(cfg.studioHubsStudioOrder) ? cfg.studioHubsStudioOrder : []),
+      ...DEFAULT_ORDER,
+      ...(cfg.studioHubsCustomStudios || []),
+    ]) {
+      const key = normalizeName(name);
+      if (key && !orderedStudioNames.has(key)) {
+        orderedStudioNames.add(key);
+        adminStudioOrder.push(name);
+      }
+    }
     const adminEnabledStudios = Array.isArray(cfg.studioHubsEnabledStudios) && cfg.studioHubsEnabledStudios.length > 0
       ? cfg.studioHubsEnabledStudios
       : null;
@@ -1895,11 +1942,12 @@ async function renderStudioHubs(force = false) {
       mergedOrder = mergedOrder.filter((name) => enabledSet.has(normalizeName(name)));
     }
 
-    // Only render studios that have an explicit image source (manual logo or bundled logo mapping).
+    // Custom studios can use a title card when there is no uploaded or bundled logo.
     mergedOrder = mergedOrder.filter((name) => {
       const manual = manualEntries.find((e) => normalizeName(e?.name || e?.Name) === normalizeName(name));
       const hasManualLogo = !!String(manual?.logoFileName || manual?.LogoFileName || "").trim();
-      return hasManualLogo || hasBundledLogo(name);
+      const isCustomStudio = customStudioNames.has(normalizeName(name));
+      return hasManualLogo || hasBundledLogo(name, isCustomStudio) || isCustomStudio;
     });
 
     const cardModels = [];
@@ -1916,9 +1964,19 @@ async function renderStudioHubs(force = false) {
         idSource = "pending";
       }
 
-      const logoUrl = buildLogoUrl(manual) || buildBundledLogoUrl(displayName || name);
+      const isCustomStudio = customStudioNames.has(normalizeName(name));
+      const customImageEntries = Array.isArray(cfg.studioHubCustomStudioImageEntries)
+        ? cfg.studioHubCustomStudioImageEntries
+        : [];
+      const customImageEntry = customImageEntries.find((entry) =>
+        normalizeName(entry?.name || entry?.Name) === normalizeName(name));
+      const logoUrl = buildCustomStudioImageUrl(customImageEntry) ||
+        buildLogoUrl(manual) ||
+        buildBundledLogoUrl(displayName || name, isCustomStudio);
       const videoEntry = videoEntries.find((e) => normalizeName(e?.name || e?.Name) === normalizeName(name));
-      const videoUrl = cfg.hoverVideo ? (buildVideoUrl(videoEntry) || buildBundledVideoUrl(displayName || name)) : null;
+      const videoUrl = cfg.hoverVideo
+        ? (buildVideoUrl(videoEntry) || buildBundledVideoUrl(displayName || name, isCustomStudio))
+        : null;
 
       let backdropUrl = null;
       if (!logoUrl && userId && studioId) {
@@ -1930,6 +1988,7 @@ async function renderStudioHubs(force = false) {
         displayName: displayName || name,
         studioId,
         studioIds: studioId ? [studioId] : [],
+        isCustomStudio,
         logoUrl,
         backdropUrl,
         videoUrl,
@@ -1942,6 +2001,8 @@ async function renderStudioHubs(force = false) {
         resolvedStudioIds: studioId ? [String(studioId)] : [],
         idSource,
         href: buildStudioHref(studioId, displayName || name, studioId ? [studioId] : []),
+        imageUrl: logoUrl,
+        videoUrl,
       });
     }
 
@@ -1977,6 +2038,7 @@ async function renderStudioHubs(force = false) {
         cardModel.backdropUrl,
         cardModel.videoUrl,
         cardModel.studioIds,
+        cardModel.isCustomStudio,
       ));
     }
 
