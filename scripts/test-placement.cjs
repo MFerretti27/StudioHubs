@@ -71,9 +71,11 @@ for (const [position, title] of Object.entries(positions)) {
   checkPlacement(position, [makeSection('Other'), makeSection(title), makeSection('Last')], 2);
 }
 checkPlacement('top', [makeSection('My Media')], 0);
-checkPlacement('after-next-up', [makeSection('My Media'), makeSection('Last')], 1);
-checkPlacement('after-next-up', [makeSection('Libraries', { library: true }), makeSection('Last')], 1);
-checkPlacement('after-next-up', [makeSection('Unknown', { first: true }), makeSection('Last')], 1);
+checkPlacement('bottom', [makeSection('My Media'), makeSection('Last')], 2);
+checkPlacement('bottom', [], 0);
+checkPlacement('after-next-up', [makeSection('My Media'), makeSection('Last')], 0);
+checkPlacement('after-next-up', [makeSection('Libraries', { library: true }), makeSection('Last')], 0);
+checkPlacement('after-next-up', [makeSection('Unknown', { first: true }), makeSection('Last')], 0);
 checkPlacement('after-next-up', [makeSection('Unknown')], 0);
 checkPlacement('after-next-up', [], 0);
 checkPlacement('after-latest-media', [makeSection('Latest from Movies')], 1);
@@ -89,6 +91,6 @@ const dropdown = html.match(/<select\b[^>]*\bid="studioHubsHomePosition"[^>]*>[\
 assert.match(dropdown, /is="emby-select"/);
 assert.match(html, /data-require="emby-select"/);
 const options = [...dropdown.matchAll(/value="([^"]+)"/g)].map(match => match[1]);
-assert.deepEqual(options, ['top', ...Object.keys(positions)]);
+assert.deepEqual(options, ['top', ...Object.keys(positions), 'bottom']);
 new vm.Script(html.match(/<script>([\s\S]*?)<\/script>/)[1]);
-console.log('Placement checks passed: all dropdown choices, fallback chain, translations, and stable repeated placement.');
+console.log('Placement checks passed: all dropdown choices, top fallback, translations, and stable repeated placement.');

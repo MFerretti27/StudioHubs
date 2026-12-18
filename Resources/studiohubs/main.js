@@ -102,39 +102,54 @@ const CANONICAL_DISPLAY_BY_KEY = (() => {
   return map;
 })();
 
-const ALIAS_TO_CANONICAL = (() => {
-  const map = new Map();
-  for (const [canonical, aliases] of Object.entries(STUDIO_ALIASES)) {
-    const canonicalKey = String(canonical || "").trim().toLowerCase();
-    const canonicalDisplay = CANONICAL_DISPLAY_BY_KEY.get(canonicalKey) || canonical;
-    map.set(canonicalKey, canonicalDisplay);
-    for (const alias of aliases || []) {
-      map.set(String(alias || "").trim().toLowerCase(), canonicalDisplay);
-    }
-  }
-  return map;
-})();
+let activeStudioAliases = STUDIO_ALIASES;
+let configuredAliasNames = new Map();
+let editedAliasNames = new Set();
+let aliasConfigurationKey = "";
+let ALIAS_TO_CANONICAL = new Map();
+let ALIAS_TO_CANONICAL_LOOSE = new Map();
 
-const ALIAS_TO_CANONICAL_LOOSE = (() => {
-  const map = new Map();
-  for (const [canonical, aliases] of Object.entries(STUDIO_ALIASES)) {
+function applyStudioAliases(entries) {
+  const aliasesByName = entries == null ? STUDIO_ALIASES : Object.fromEntries(
+    entries.map((entry) => [normalizeName(entry?.name || entry?.Name), entry?.aliases || entry?.Aliases || []])
+  );
+  const key = JSON.stringify(aliasesByName);
+  if (key === aliasConfigurationKey) return;
+  aliasConfigurationKey = key;
+  activeStudioAliases = aliasesByName;
+  configuredAliasNames = new Map();
+  editedAliasNames = new Set();
+  for (const name of new Set([...Object.keys(STUDIO_ALIASES), ...Object.keys(aliasesByName)])) {
+    const normalizeList = (list) => [...new Set((list || []).map(normalizeName))].sort().join("\n");
+    if (normalizeList(STUDIO_ALIASES[name]) !== normalizeList(aliasesByName[name])) editedAliasNames.add(name);
+  }
+  ALIAS_TO_CANONICAL = new Map();
+  ALIAS_TO_CANONICAL_LOOSE = new Map();
+  for (const [canonical, aliases] of Object.entries(activeStudioAliases)) {
     const canonicalKey = String(canonical || "").trim().toLowerCase();
-    const canonicalDisplay = CANONICAL_DISPLAY_BY_KEY.get(canonicalKey) || canonical;
+    const entry = entries?.find((item) => normalizeName(item?.name || item?.Name) === canonicalKey);
+    const canonicalDisplay = CANONICAL_DISPLAY_BY_KEY.get(canonicalKey) || entry?.name || entry?.Name || canonical;
+    configuredAliasNames.set(canonicalKey, canonicalDisplay);
+    ALIAS_TO_CANONICAL.set(canonicalKey, canonicalDisplay);
+    for (const alias of aliases || []) {
+      ALIAS_TO_CANONICAL.set(normalizeName(alias), canonicalDisplay);
+    }
 
     const canonicalLoose = normalizeNameLoose(canonical);
-    if (canonicalLoose && !map.has(canonicalLoose)) {
-      map.set(canonicalLoose, canonicalDisplay);
+    if (canonicalLoose && !ALIAS_TO_CANONICAL_LOOSE.has(canonicalLoose)) {
+      ALIAS_TO_CANONICAL_LOOSE.set(canonicalLoose, canonicalDisplay);
     }
-
     for (const alias of aliases || []) {
       const aliasLoose = normalizeNameLoose(alias);
-      if (aliasLoose && !map.has(aliasLoose)) {
-        map.set(aliasLoose, canonicalDisplay);
+      if (aliasLoose && !ALIAS_TO_CANONICAL_LOOSE.has(aliasLoose)) {
+        ALIAS_TO_CANONICAL_LOOSE.set(aliasLoose, canonicalDisplay);
       }
     }
   }
-  return map;
-})();
+  STUDIO_ID_BY_NAME_CACHE.clear();
+  STUDIO_IDS_BY_NAME_CACHE.clear();
+  STUDIO_MODAL_ITEMS_CACHE.clear();
+}
 
 const CACHE = {
   studios: null,
@@ -152,6 +167,7 @@ const STUDIO_ID_BY_NAME_CACHE = new Map();
 const STUDIO_IDS_BY_NAME_CACHE = new Map();
 const STUDIO_MEDIA_COUNTS_CACHE = new Map();
 const STUDIO_MODAL_ITEMS_CACHE = new Map();
+applyStudioAliases(null);
 const DEBUG_STATE = {
   lastRender: [],
   lastAt: 0,
@@ -247,6 +263,8 @@ async function getCfg() {
       return fallbackValue;
     };
 
+    const aliases = readCfg("studioHubAliases", "StudioHubAliases", null);
+    applyStudioAliases(Array.isArray(aliases) ? aliases : null);
     CACHE.config = {
       enablePlugin: readCfg("enablePlugin", "EnablePlugin", true) !== false,
       enableStudioHubs: readCfg("enableStudioHubs", "EnableStudioHubs", true) !== false,
@@ -395,10 +413,8 @@ function placeSection(root, section) {
 
   const children = Array.from(root.children).filter((el) => el !== section);
   const position = CACHE.config?.homePosition || "after-my-media";
-  const target = position === "top" ? null :
-    findPositionTarget(children, position) || findPositionTarget(children, "after-my-media") ||
-    children.find(candidate => candidate.classList.contains("section0"));
-  const reference = target ? target.nextElementSibling : children[0] || null;
+  const target = findPositionTarget(children, position);
+  const reference = position === "bottom" ? null : target ? target.nextElementSibling : children[0] || null;
   // Avoid redundant DOM moves during polling and preserve focus/scroll position.
   if (reference === section || (section.parentElement === root && section.nextElementSibling === reference)) return;
   safeInsert(root, section, reference);
@@ -763,6 +779,7 @@ function toCanonicalStudioName(name, bypassAliases = false) {
     return CANONICAL_DISPLAY_BY_KEY.get(exactKey) || raw;
   }
 
+  if (configuredAliasNames.has(exactKey)) return configuredAliasNames.get(exactKey);
   const exact = ALIAS_TO_CANONICAL.get(exactKey);
   if (exact) return exact;
 
@@ -869,7 +886,7 @@ function getStudioSearchTerms(name, bypassAliases = false) {
   const canonical = toCanonicalStudioName(name, bypassAliases);
   if (bypassAliases) return canonical ? [canonical] : [];
   const canonicalKey = normalizeName(canonical);
-  const aliases = Array.isArray(STUDIO_ALIASES[canonicalKey]) ? STUDIO_ALIASES[canonicalKey] : [];
+  const aliases = Array.isArray(activeStudioAliases[canonicalKey]) ? activeStudioAliases[canonicalKey] : [];
 
   const out = [];
   const seen = new Set();
@@ -885,7 +902,13 @@ function getStudioSearchTerms(name, bypassAliases = false) {
   add(canonical);
   add(name);
   aliases.forEach(add);
-  return out.slice(0, 8);
+  return out;
+}
+
+function requiresExactAliasMatching(name, bypassAliases) {
+  const key = normalizeName(name);
+  return bypassAliases || editedAliasNames.has(key) ||
+    (configuredAliasNames.has(key) && !Object.prototype.hasOwnProperty.call(STUDIO_ALIASES, key));
 }
 
 async function resolveStudioIdByName(name) {
@@ -896,6 +919,7 @@ async function resolveStudioIdByName(name) {
 async function resolveStudioIdsByName(name, bypassAliases = false) {
   const canonical = toCanonicalStudioName(name, bypassAliases);
   const key = normalizeName(canonical || name);
+  const exactOnly = requiresExactAliasMatching(key, bypassAliases);
   const cacheKey = bypassAliases ? `custom:${key}` : key;
   if (!key) return { primaryId: "", studioIds: [] };
 
@@ -981,19 +1005,20 @@ async function resolveStudioIdsByName(name, bypassAliases = false) {
       return { primaryId: "", studioIds: [] };
     }
 
+    const allowedNames = new Set(terms.map(normalizeName));
     const scored = allItems
       .map((studio) => ({
         studio,
-        score: scoreStudioCandidateName(studio?.Name, canonical || name, bypassAliases),
+        score: exactOnly ? (allowedNames.has(normalizeName(studio?.Name)) ? 10 : 0) : scoreStudioCandidateName(studio?.Name, canonical || name),
       }))
       .sort((a, b) => b.score - a.score);
 
-    let chosen = bypassAliases
+    let chosen = exactOnly
       ? scored.find(({ score }) => score > 0)?.studio || null
       : scored[0]?.studio || null;
     let approvedIds = [];
     const canonicalTarget = normalizeName(canonical || name);
-    const aliasMatches = bypassAliases ? [] : scored.filter(({ studio }) => {
+    const aliasMatches = exactOnly ? scored.filter(({ score }) => score > 0) : scored.filter(({ studio }) => {
       const studioCanonical = normalizeName(toCanonicalStudioName(studio?.Name || ""));
       return !!studioCanonical && studioCanonical === canonicalTarget;
     });
@@ -1006,8 +1031,8 @@ async function resolveStudioIdsByName(name, bypassAliases = false) {
         .filter(Boolean);
     }
 
-    const lookup = bypassAliases ? null : buildStudioLookup(allItems);
-    const fallback = bypassAliases ? null : resolveStudioByName(lookup, canonical || name);
+    const lookup = exactOnly ? null : buildStudioLookup(allItems);
+    const fallback = exactOnly ? null : resolveStudioByName(lookup, canonical || name);
     const id = String(chosen?.Id || fallback?.Id || "").trim();
 
     if (!approvedIds.length && id) {
@@ -1305,6 +1330,7 @@ async function fetchStudioItemsByTypesViaAliases(userId, studioName, includeItem
 
   const canonicalTarget = normalizeName(toCanonicalStudioName(studioName, bypassAliases));
   const terms = getStudioSearchTerms(studioName, bypassAliases);
+  const exactOnly = requiresExactAliasMatching(canonicalTarget, bypassAliases);
   if (!canonicalTarget || !terms.length) return [];
 
   const payloads = await Promise.all(terms.map(async (term) => {
@@ -1335,7 +1361,7 @@ async function fetchStudioItemsByTypesViaAliases(userId, studioName, includeItem
 
       const studioMatch = Array.isArray(item?.Studios) && item.Studios.some((studio) => {
         const studioRaw = normalizeName(studio?.Name || "");
-        if (bypassAliases) return studioRaw === canonicalTarget;
+        if (exactOnly) return aliasMatchSet.has(studioRaw);
         const studioCanonical = normalizeName(toCanonicalStudioName(studio?.Name || ""));
         return (
           (!!studioRaw && aliasMatchSet.has(studioRaw)) ||
@@ -1480,11 +1506,13 @@ async function openStudioSectionsModal(name, studioId, studioIds = [], bypassAli
 
     const seriesPromise = fetchStudioItemsByTypes(userId, normalizedIds, "Series")
       .catch(() => [])
-      .then((series) => {
+      .then(async (series) => {
+        const aliasSeries = await fetchStudioItemsByTypesViaAliases(userId, title, "Series", bypassAliases).catch(() => []);
+        const mergedSeries = mergeUniqueItemsById(Array.isArray(series) ? series : [], aliasSeries);
         if (isCurrentRequest()) {
-          renderStudioModalGrid(modal.seriesGrid, series, "No TV shows found for this studio.");
+          renderStudioModalGrid(modal.seriesGrid, mergedSeries, "No TV shows found for this studio.");
         }
-        return series;
+        return mergedSeries;
       });
 
     await Promise.allSettled([moviesPromise, seriesPromise]);
@@ -1689,7 +1717,7 @@ function createCard(name, studioId, logoUrl, backdropUrl, videoUrl, studioIds = 
       liveName || name,
       liveStudioId || studioId,
       liveStudioIds.length ? liveStudioIds : studioIds,
-      a.dataset.studioCustom === "1",
+      a.dataset.studioCustom === "1" && !configuredAliasNames.has(normalizeName(liveName)),
     );
   });
 
@@ -1709,7 +1737,7 @@ async function resolvePendingCardLinks(row) {
     if (!key) continue;
     if (!nameKeys.has(key)) nameKeys.set(key, {
       name: rawName,
-      bypassAliases: card.dataset.studioCustom === "1",
+      bypassAliases: card.dataset.studioCustom === "1" && !configuredAliasNames.has(key),
     });
   }
 

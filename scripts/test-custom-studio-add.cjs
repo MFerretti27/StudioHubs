@@ -38,6 +38,9 @@ const context = {
   saveStudiosBtn: saveButton,
   newStudioNameEl: input,
   studiosLoaded: true,
+  aliasesLoaded: true,
+  saveAliasesBtn: new Element(),
+  addAliasEntry: name => calls.push({ aliasName: name }),
   setStudiosStatus: message => { status = message; },
   headers: async () => ({ Authorization: "test" }),
   getApiFailureMessage: (_status, body) => body,
@@ -54,9 +57,10 @@ async function main() {
   list.appendChild(pending);
   input.value = "  New   Studio  ";
   await context.addStudio();
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
   assert.match(calls[0].url, /\/custom-studio$/);
   assert.deepEqual(JSON.parse(calls[0].options.body), { name: "New Studio" });
+  assert.equal(calls[1].aliasName, "New Studio");
   assert.equal(list.children[0], pending);
   const item = list.children[1];
   assert.equal(item.dataset.studioName, "New Studio");
