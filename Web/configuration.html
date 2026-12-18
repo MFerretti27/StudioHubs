@@ -44,8 +44,9 @@
             <option value="after-continue-reading">After Continue Reading</option>
             <option value="after-live-tv">After Live TV</option>
             <option value="after-active-recordings">After Active Recordings</option>
+            <option value="bottom">At bottom of Home</option>
           </select>
-          <div class="fieldDescription">Applies to everyone. If a user's Home does not show the selected section, Studio Hubs appears after My Media instead.</div>
+          <div class="fieldDescription">Applies to everyone. If a user's Home does not show the selected section, Studio Hubs appears at the top of Home instead.</div>
         </div>
 
         <div class="buttonContainer">
@@ -79,6 +80,16 @@
     </div>
 
     <div class="studiohubs-card" style="margin-top: 24px;">
+      <h2>Studio Aliases</h2>
+      <p class="studiohubs-muted">Aliases are alternate studio names used to find movies and shows. If an item's Studios metadata matches an alias, it appears under that studio card. Matching is case-insensitive. Select a studio to edit its aliases, one per line; for example, add <code>Pixar Animation Studios</code> under <code>Pixar</code>. Each studio needs 1 to 20 aliases, and its card name always matches. Add or remove studios in Studio Management. Changes apply to everyone after Home is refreshed.</p>
+      <div id="aliasList" class="studiohubs-alias-list"></div>
+      <div class="buttonContainer">
+        <button id="saveAliasesBtn" type="button" class="raised button-submit" disabled>Save Aliases</button>
+      </div>
+      <div id="aliasesStatus" class="fieldDescription studiohubs-status" aria-live="polite"></div>
+    </div>
+
+    <div class="studiohubs-card" style="margin-top: 24px;">
       <h2>Linking a Movie or Show to a Studio</h2>
       <p class="studiohubs-muted">
         Studio Hubs groups your library by the "Studios" field on each item's metadata. If a movie
@@ -88,9 +99,9 @@
         <li>Open the item in Jellyfin and click the pencil (Edit Metadata) icon.</li>
         <li>Scroll to the <strong>Studios</strong> field.</li>
         <li>
-          Add the studio's name exactly as it appears in the Studio Management list above (for
-          example, <code>Marvel Studios</code>, <code>Pixar</code>, or
-          <code>Warner Bros. Pictures</code>).
+          Add the studio card's name or one of its configured aliases (for example,
+          <code>Pixar</code> or <code>Pixar Animation Studios</code>). Matching is
+          case-insensitive. You can edit aliases in Studio Aliases above.
         </li>
         <li>Save the metadata change.</li>
       </ol>
@@ -119,6 +130,56 @@
       display: grid;
       gap: 8px;
       margin-bottom: 16px;
+    }
+
+    #StudioHubsConfigPage .studiohubs-alias-list {
+      display: grid;
+      gap: 16px;
+      margin: 16px 0;
+    }
+
+    #StudioHubsConfigPage .studiohubs-alias-entry {
+      border: 1px solid rgba(127, 140, 141, 0.24);
+      border-radius: 6px;
+      padding: 12px;
+    }
+
+    #StudioHubsConfigPage .studiohubs-alias-entry summary {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      cursor: pointer;
+      list-style: none;
+    }
+
+    #StudioHubsConfigPage .studiohubs-alias-entry summary::-webkit-details-marker {
+      display: none;
+    }
+
+    #StudioHubsConfigPage .studiohubs-alias-entry summary::after {
+      content: "";
+      width: 8px;
+      height: 8px;
+      flex-shrink: 0;
+      border-right: 2px solid currentColor;
+      border-bottom: 2px solid currentColor;
+      transform: rotate(45deg);
+      transition: transform 0.2s ease;
+    }
+
+    #StudioHubsConfigPage .studiohubs-alias-entry[open] summary {
+      margin-bottom: 8px;
+    }
+
+    #StudioHubsConfigPage .studiohubs-alias-entry[open] summary::after {
+      transform: rotate(225deg);
+    }
+
+    #StudioHubsConfigPage .studiohubs-alias-entry textarea {
+      width: 100%;
+      box-sizing: border-box;
+      resize: vertical;
     }
 
     #StudioHubsConfigPage .studiohubs-add-studio-controls {
@@ -264,7 +325,8 @@
     }
 
     #StudioHubsConfigPage #saveBtn,
-    #StudioHubsConfigPage #saveStudiosBtn {
+    #StudioHubsConfigPage #saveStudiosBtn,
+    #StudioHubsConfigPage #saveAliasesBtn {
       font-size: calc(1em + 2px);
     }
   </style>
@@ -358,6 +420,102 @@
         if (!positionInput.value) positionInput.value = "after-my-media";
       }
 
+      const aliasListEl = page.querySelector("#aliasList");
+      const saveAliasesBtn = page.querySelector("#saveAliasesBtn");
+      const aliasesStatusEl = page.querySelector("#aliasesStatus");
+      let aliasesLoaded = false;
+
+      function setAliasesStatus(message, ok) {
+        aliasesStatusEl.textContent = message || "";
+        aliasesStatusEl.className = "fieldDescription studiohubs-status" + (ok == null ? "" : ok ? " ok" : " err");
+      }
+
+      function addAliasEntry(name, aliases = [name]) {
+        const row = document.createElement("details");
+        row.className = "studiohubs-alias-entry";
+        row.dataset.studioName = name;
+        const summary = document.createElement("summary");
+        summary.className = "inputLabel";
+        summary.textContent = name;
+        const textarea = document.createElement("textarea");
+        textarea.className = "emby-input";
+        textarea.rows = 3;
+        textarea.value = aliases.join("\n");
+        textarea.setAttribute("aria-label", "Aliases for " + name);
+        row.appendChild(summary);
+        row.appendChild(textarea);
+        aliasListEl.appendChild(row);
+      }
+
+      function removeAliasEntry(name) {
+        const row = [...aliasListEl.querySelectorAll(".studiohubs-alias-entry")]
+          .find(item => item.dataset.studioName.toLowerCase() === name.toLowerCase());
+        row?.remove();
+      }
+
+      function renderAliases(entries) {
+        aliasListEl.innerHTML = "";
+        for (const entry of entries) {
+          const name = String(entry?.name || entry?.Name || "").trim();
+          const aliases = entry?.aliases || entry?.Aliases;
+          if (name && Array.isArray(aliases)) addAliasEntry(name, aliases);
+        }
+        aliasesLoaded = true;
+        saveAliasesBtn.disabled = false;
+        setAliasesStatus("Aliases loaded.", true);
+      }
+
+      saveAliasesBtn.addEventListener("click", async () => {
+        if (!studiosLoaded || addStudioBtn.disabled || saveStudiosBtn.disabled) {
+          setAliasesStatus("Wait for studio management to finish loading or saving.", false);
+          return;
+        }
+        const entries = [...aliasListEl.querySelectorAll(".studiohubs-alias-entry")].map(row => ({
+          name: row.dataset.studioName,
+          aliases: row.querySelector("textarea").value.split(/\r?\n/).map(value => value.trim()).filter(Boolean)
+        }));
+        const empty = entries.find(entry => entry.aliases.length === 0);
+        if (empty) {
+          const row = [...aliasListEl.querySelectorAll(".studiohubs-alias-entry")]
+            .find(item => item.dataset.studioName === empty.name);
+          row.open = true;
+          row.querySelector("textarea").focus();
+          setAliasesStatus("Enter at least one alias for " + empty.name + ".", false);
+          return;
+        }
+        const tooMany = entries.find(entry => entry.aliases.length > 20);
+        if (tooMany) {
+          const row = [...aliasListEl.querySelectorAll(".studiohubs-alias-entry")]
+            .find(item => item.dataset.studioName === tooMany.name);
+          row.open = true;
+          row.querySelector("textarea").focus();
+          setAliasesStatus("Enter at most 20 aliases for " + tooMany.name + ".", false);
+          return;
+        }
+        saveAliasesBtn.disabled = true;
+        addStudioBtn.disabled = true;
+        saveStudiosBtn.disabled = true;
+        setAliasesStatus("Saving...", null);
+        try {
+          const res = await fetch("/Plugins/StudioHubs/config", {
+            method: "POST",
+            cache: "no-store",
+            headers: await headers(true),
+            body: JSON.stringify({ studioHubAliases: entries })
+          });
+          if (!res.ok) throw new Error(getApiFailureMessage(res.status, await res.text()));
+          const payload = await res.json();
+          renderAliases(getCfgValue(payload?.config, "studioHubAliases", "StudioHubAliases", entries));
+          setAliasesStatus("Aliases saved. Refresh Home to apply them.", true);
+        } catch (error) {
+          setAliasesStatus("Save failed: " + String(error?.message || error || "Unknown error."), false);
+        } finally {
+          saveAliasesBtn.disabled = false;
+          addStudioBtn.disabled = false;
+          saveStudiosBtn.disabled = !studiosLoaded;
+        }
+      });
+
       async function loadConfig() {
         setStatus("Loading...", null);
         const ts = Date.now();
@@ -383,6 +541,7 @@
 
             const payload = await res.json();
             applyConfig(payload?.config || {});
+            renderAliases(getCfgValue(payload?.config, "studioHubAliases", "StudioHubAliases", []));
             setStatus("Loaded.", true);
             return;
           } catch (e) {
@@ -392,6 +551,7 @@
 
         const details = (lastError && lastError !== "lastError") ? lastError : "unknown";
         setStatus("Failed to load config (" + details + ").", false);
+        setAliasesStatus("Failed to load aliases (" + details + ").", false);
       }
 
       async function saveConfig() {
@@ -801,6 +961,10 @@
       }
 
       async function addStudio() {
+        if (!aliasesLoaded) {
+          setStudiosStatus("Wait for aliases to load before adding a studio.", false);
+          return;
+        }
         if (!studiosLoaded || addStudioBtn.disabled || saveStudiosBtn.disabled) {
           setStudiosStatus("Wait for studio management to finish loading or saving.", false);
           return;
@@ -823,6 +987,7 @@
         addStudioBtn.disabled = true;
         newStudioNameEl.disabled = true;
         saveStudiosBtn.disabled = true;
+        saveAliasesBtn.disabled = true;
         setStudiosStatus("Adding studio...", null);
         try {
           const response = await fetch("/Plugins/StudioHubs/studio-hubs/custom-studio", {
@@ -874,6 +1039,7 @@
             else studiosListEl.insertBefore(draggedItem, afterElement);
           });
           studiosListEl.appendChild(item);
+          addAliasEntry(studioName);
           newStudioNameEl.value = "";
           setStudiosStatus("Studio added. You can upload its image and video now. Save Studio Order to apply other list changes.", true);
         } catch (error) {
@@ -882,6 +1048,7 @@
           addStudioBtn.disabled = false;
           newStudioNameEl.disabled = false;
           saveStudiosBtn.disabled = !studiosLoaded;
+          saveAliasesBtn.disabled = !aliasesLoaded;
           newStudioNameEl.focus();
         }
       }
@@ -908,9 +1075,14 @@
       }
 
       async function saveStudios() {
+        if (!aliasesLoaded) {
+          setStudiosStatus("Wait for aliases to load before saving studios.", false);
+          return;
+        }
         if (!studiosLoaded || saveStudiosBtn.disabled) return;
         saveStudiosBtn.disabled = true;
         addStudioBtn.disabled = true;
+        saveAliasesBtn.disabled = true;
         setStudiosStatus("Saving...", null);
 
         const studioOrder = [];
@@ -948,6 +1120,11 @@
           if (!payload?.ok) throw new Error(payload?.error || "API error");
 
           customStudioNames = payload?.customStudios || customStudios;
+          for (const row of aliasListEl.querySelectorAll(".studiohubs-alias-entry")) {
+            if (!studioOrder.some(name => name.toLowerCase() === row.dataset.studioName.toLowerCase())) {
+              removeAliasEntry(row.dataset.studioName);
+            }
+          }
           const savedCustomNames = new Set(
             (Array.isArray(payload?.customStudios) ? payload.customStudios : [])
               .map((name) => String(name || "").trim().toLowerCase())
@@ -964,6 +1141,7 @@
         } finally {
           saveStudiosBtn.disabled = !studiosLoaded;
           addStudioBtn.disabled = false;
+          saveAliasesBtn.disabled = !aliasesLoaded;
         }
       }
 
