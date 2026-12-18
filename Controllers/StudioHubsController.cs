@@ -851,6 +851,55 @@ namespace Jellyfin.Plugin.StudioHubs.Controllers
             public List<string>? StudioOrder { get; set; }
         }
 
+        public sealed class CustomStudioRequest
+        {
+            public string? Name { get; set; }
+        }
+
+        [HttpPost("custom-studio")]
+        [Authorize(Policy = "RequiresElevation")]
+        public IActionResult AddCustomStudio([FromBody] CustomStudioRequest? request)
+        {
+            var cleanName = NormalizeCollectionName(request?.Name);
+            if (string.IsNullOrWhiteSpace(cleanName) || cleanName.Length > 100)
+            {
+                return BadRequest(new { ok = false, error = "A studio name of 1 to 100 characters is required." });
+            }
+
+            var plugin = StudioHubsPlugin.Instance ?? throw new InvalidOperationException("Plugin not available.");
+            lock (StudioAssetLock)
+            {
+                var cfg = plugin.Configuration;
+                var customStudios = cfg.StudioHubsCustomStudios ??= new();
+                if (BuildAvailableManagedStudioNames(cfg).Contains(cleanName, StringComparer.OrdinalIgnoreCase))
+                {
+                    return Conflict(new { ok = false, error = "That studio is already in the list." });
+                }
+
+                if (customStudios.Count >= 100)
+                {
+                    return BadRequest(new { ok = false, error = "A maximum of 100 custom studios is allowed." });
+                }
+
+                customStudios.Add(cleanName);
+                if (cfg.StudioHubsEnabledStudios is { Count: > 0 } enabledStudios &&
+                    !enabledStudios.Contains(cleanName, StringComparer.OrdinalIgnoreCase))
+                {
+                    enabledStudios.Add(cleanName);
+                }
+
+                if (cfg.StudioHubsStudioOrder is { Count: > 0 } studioOrder &&
+                    !studioOrder.Contains(cleanName, StringComparer.OrdinalIgnoreCase))
+                {
+                    studioOrder.Add(cleanName);
+                }
+
+                plugin.UpdateConfiguration(cfg);
+                NoCache();
+                return Ok(new { ok = true, name = cleanName });
+            }
+        }
+
         [HttpPost("studios-manage")]
         [Authorize(Policy = "RequiresElevation")]
         public IActionResult SaveStudiosManage([FromBody] StudiosManageRequest? request)

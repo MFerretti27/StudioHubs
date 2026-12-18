@@ -566,7 +566,7 @@
         }
       }
 
-      function createCustomStudioActions(studioName, videoEntries, imageEntries, mediaEnabled = true) {
+      function createCustomStudioActions(studioName, videoEntries, imageEntries) {
         const actions = document.createElement("div");
         actions.className = "studiohubs-studio-item-actions";
 
@@ -596,7 +596,6 @@
         imageInput.accept = ".png,image/png";
         imageInput.setAttribute("aria-label", "Upload PNG card image for " + studioName);
         imageInput.hidden = true;
-        imageInput.disabled = !mediaEnabled;
 
         const imageControls = document.createElement("div");
         imageControls.className = "studiohubs-video-controls";
@@ -604,7 +603,6 @@
         imageUploadButton.type = "button";
         imageUploadButton.className = "raised";
         imageUploadButton.textContent = imageEntry ? "Replace image" : "Upload PNG image";
-        imageUploadButton.disabled = !mediaEnabled;
         imageControls.appendChild(imageInput);
         imageControls.appendChild(imageUploadButton);
 
@@ -613,7 +611,6 @@
         removeImageButton.className = "raised";
         removeImageButton.textContent = "Remove image";
         removeImageButton.hidden = !imageEntry;
-        removeImageButton.disabled = !mediaEnabled;
         imageControls.appendChild(removeImageButton);
         imageGroup.appendChild(imageControls);
 
@@ -691,13 +688,11 @@
         fileInput.accept = ".mp4,.webm,.m4v,.mov,video/mp4,video/webm,video/quicktime";
         fileInput.setAttribute("aria-label", "Upload hover video for " + studioName);
         fileInput.hidden = true;
-        fileInput.disabled = !mediaEnabled;
 
         const uploadButton = document.createElement("button");
         uploadButton.type = "button";
         uploadButton.className = "raised";
         uploadButton.textContent = videoEntry ? "Replace video" : "Upload video";
-        uploadButton.disabled = !mediaEnabled;
 
         const videoControls = document.createElement("div");
         videoControls.className = "studiohubs-video-controls";
@@ -709,7 +704,6 @@
         removeVideoButton.className = "raised";
         removeVideoButton.textContent = "Remove video";
         removeVideoButton.hidden = !videoEntry;
-        removeVideoButton.disabled = !mediaEnabled;
 
         async function uploadSelectedVideo() {
           const file = fileInput.files?.[0];
@@ -806,7 +800,11 @@
         return actions;
       }
 
-      function addStudio() {
+      async function addStudio() {
+        if (!studiosLoaded || addStudioBtn.disabled || saveStudiosBtn.disabled) {
+          setStudiosStatus("Wait for studio management to finish loading or saving.", false);
+          return;
+        }
         const studioName = String(newStudioNameEl?.value || "").trim().replace(/\s+/g, " ");
         if (!studioName) {
           setStudiosStatus("Enter a studio name first.", false);
@@ -822,48 +820,70 @@
           return;
         }
 
-        const item = document.createElement("div");
-        item.className = "studiohubs-studio-item";
-        item.draggable = true;
-        item.dataset.studioName = studioName;
-        item.dataset.customStudio = "true";
+        addStudioBtn.disabled = true;
+        newStudioNameEl.disabled = true;
+        saveStudiosBtn.disabled = true;
+        setStudiosStatus("Adding studio...", null);
+        try {
+          const response = await fetch("/Plugins/StudioHubs/studio-hubs/custom-studio", {
+            method: "POST",
+            cache: "no-store",
+            headers: await headers(true),
+            body: JSON.stringify({ name: studioName })
+          });
+          if (!response.ok) throw new Error(getApiFailureMessage(response.status, await response.text()));
+          const payload = await response.json();
+          if (!payload?.ok) throw new Error(payload?.error || "API error");
 
-        const checkbox = document.createElement("input");
-        checkbox.type = "checkbox";
-        checkbox.checked = true;
-        checkbox.setAttribute("aria-label", `Enable ${studioName}`);
+          const item = document.createElement("div");
+          item.className = "studiohubs-studio-item";
+          item.draggable = true;
+          item.dataset.studioName = studioName;
+          item.dataset.customStudio = "true";
 
-        const name = document.createElement("span");
-        name.className = "studiohubs-studio-item-name";
-        name.textContent = studioName;
+          const checkbox = document.createElement("input");
+          checkbox.type = "checkbox";
+          checkbox.checked = true;
+          checkbox.setAttribute("aria-label", `Enable ${studioName}`);
 
-        const handle = document.createElement("span");
-        handle.className = "studiohubs-studio-item-handle";
-        handle.textContent = "⋮⋮";
+          const name = document.createElement("span");
+          name.className = "studiohubs-studio-item-name";
+          name.textContent = studioName;
 
-        item.appendChild(checkbox);
-        item.appendChild(name);
-        item.appendChild(createCustomStudioActions(studioName, [], [], false));
-        item.appendChild(handle);
-        item.addEventListener("dragstart", (event) => {
-          item.classList.add("dragging");
-          event.dataTransfer.effectAllowed = "move";
-          event.dataTransfer.setData("text/html", item.innerHTML);
-        });
-        item.addEventListener("dragend", () => item.classList.remove("dragging"));
-        item.addEventListener("dragover", (event) => {
-          const draggedItem = studiosListEl.querySelector(".studiohubs-studio-item.dragging");
-          if (!draggedItem) return;
-          event.preventDefault();
-          event.dataTransfer.dropEffect = "move";
-          const afterElement = getDragAfterElement(studiosListEl, event.clientY);
-          if (afterElement == null) studiosListEl.appendChild(draggedItem);
-          else studiosListEl.insertBefore(draggedItem, afterElement);
-        });
-        studiosListEl.appendChild(item);
-        newStudioNameEl.value = "";
-        newStudioNameEl.focus();
-        setStudiosStatus("Studio added. Save Studio Order to apply.", true);
+          const handle = document.createElement("span");
+          handle.className = "studiohubs-studio-item-handle";
+          handle.textContent = "⋮⋮";
+
+          item.appendChild(checkbox);
+          item.appendChild(name);
+          item.appendChild(createCustomStudioActions(studioName, [], []));
+          item.appendChild(handle);
+          item.addEventListener("dragstart", (event) => {
+            item.classList.add("dragging");
+            event.dataTransfer.effectAllowed = "move";
+            event.dataTransfer.setData("text/html", item.innerHTML);
+          });
+          item.addEventListener("dragend", () => item.classList.remove("dragging"));
+          item.addEventListener("dragover", (event) => {
+            const draggedItem = studiosListEl.querySelector(".studiohubs-studio-item.dragging");
+            if (!draggedItem) return;
+            event.preventDefault();
+            event.dataTransfer.dropEffect = "move";
+            const afterElement = getDragAfterElement(studiosListEl, event.clientY);
+            if (afterElement == null) studiosListEl.appendChild(draggedItem);
+            else studiosListEl.insertBefore(draggedItem, afterElement);
+          });
+          studiosListEl.appendChild(item);
+          newStudioNameEl.value = "";
+          setStudiosStatus("Studio added. You can upload its image and video now. Save Studio Order to apply other list changes.", true);
+        } catch (error) {
+          setStudiosStatus("Could not add studio: " + String(error?.message || error || "Unknown error."), false);
+        } finally {
+          addStudioBtn.disabled = false;
+          newStudioNameEl.disabled = false;
+          saveStudiosBtn.disabled = !studiosLoaded;
+          newStudioNameEl.focus();
+        }
       }
 
       addStudioBtn?.addEventListener("click", addStudio);
@@ -888,8 +908,9 @@
       }
 
       async function saveStudios() {
-        if (!studiosLoaded) return;
+        if (!studiosLoaded || saveStudiosBtn.disabled) return;
         saveStudiosBtn.disabled = true;
+        addStudioBtn.disabled = true;
         setStudiosStatus("Saving...", null);
 
         const studioOrder = [];
@@ -942,6 +963,7 @@
           setStudiosStatus("Save failed: " + String(error?.message || error || "Unknown error."), false);
         } finally {
           saveStudiosBtn.disabled = !studiosLoaded;
+          addStudioBtn.disabled = false;
         }
       }
 

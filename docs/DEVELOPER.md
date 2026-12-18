@@ -10,6 +10,7 @@ Configuration:
 Studio Hubs data:
 
 - GET/POST /Plugins/StudioHubs/studio-hubs/studios-manage
+- POST /Plugins/StudioHubs/studio-hubs/custom-studio
 - GET/POST/DELETE /Plugins/StudioHubs/studio-hubs/collection
 - GET/POST/DELETE /Plugins/StudioHubs/studio-hubs/video
 - POST/DELETE /Plugins/StudioHubs/studio-hubs/custom-studio-image
@@ -23,6 +24,7 @@ Notes:
 - Config GET is readable for dashboard loading reliability.
 - Config POST remains admin-protected.
 - Custom studio card images must be PNG files no larger than 10 MB; image management endpoints require an administrator.
+- Adding a custom studio saves it immediately without saving unrelated pending studio order or visibility changes.
 - Custom studio hover videos are limited to 500 MB; the settings page reports upload progress.
 
 ## Build

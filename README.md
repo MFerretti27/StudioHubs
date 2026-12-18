@@ -42,17 +42,16 @@ This plugin was extracted from the Studio Hubs functionality in [G-grbz/Jellyfin
 
 ## Install
 
-Install the plugin from Jellyfin's plugin catalog by adding this repository manifest:
+1. Open **Dashboard > Plugins > Repositories** in Jellyfin.
+2. Add a repository with this URL:
 
-```text
-https://raw.githubusercontent.com/MFerretti27/StudioHubs/main/manifest.json
-```
+   ```text
+   https://raw.githubusercontent.com/MFerretti27/JellyfinPluginManifest/main/manifest.json
+   ```
 
-1. Sign in to Jellyfin as an administrator.
-2. Open **Dashboard → Plugins → Repositories** and add the manifest URL above.
-3. Open **Catalog**, find **Studio Hubs**, and select **Install**.
-4. Restart Jellyfin if prompted, then refresh Jellyfin Web.
-5. Open **Dashboard → Plugins → Studio Hubs** to configure the plugin.
+3. Open **Catalog**, find **Studio Hubs**, and install it.
+4. Restart Jellyfin, refresh Jellyfin Web, and open Home.
+5. Open **Dashboard > Plugins > Studio Hubs** to configure it.
 
 ## Screenshots
 
