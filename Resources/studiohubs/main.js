@@ -1920,8 +1920,8 @@ async function renderStudioHubs(force = false) {
     const orderedStudioNames = new Set();
     for (const name of [
       ...(Array.isArray(cfg.studioHubsStudioOrder) ? cfg.studioHubsStudioOrder : []),
-      ...(cfg.studioHubsCustomStudios || []),
       ...DEFAULT_ORDER,
+      ...(cfg.studioHubsCustomStudios || []),
     ]) {
       const key = normalizeName(name);
       if (key && !orderedStudioNames.has(key)) {
