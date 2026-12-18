@@ -76,7 +76,7 @@ Studio management is global and administrator-only. You can:
 - Upload or replace an MP4, WebM, M4V, or MOV hover video (up to 500 MB) for a custom studio.
 - Upload or remove a PNG card image (up to 10 MB) for a custom studio.
 - Remove a custom studio and its associated uploaded assets.
-- Edit studio aliases in **Studio Aliases** to group alternate metadata names under a card, including custom cards.
+- Edit studio aliases in **Studio Aliases** to group alternate metadata names under a card, including custom cards. Each studio supports 1 to 20 aliases.
 
 If a custom studio has no uploaded image, its name is centered on the card. When no explicit enabled-studio list has been saved, all studios are enabled by default.
 

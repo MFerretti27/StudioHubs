@@ -85,6 +85,10 @@ async function checkEditor() {
   assert.match(elements.aliasesStatus.textContent, /at least one alias for My Studio/i);
   assert.equal(elements.aliasList.children[1].open, true);
   assert.equal(elements.aliasList.children[1].children[1].focused, true);
+  elements.aliasList.children[1].children[1].value = Array.from({ length: 21 }, (_, index) => `Alias ${index}`).join("\n");
+  await elements.saveAliasesBtn.listeners.click();
+  assert.equal(saved, undefined, "too many aliases must not be submitted");
+  assert.match(elements.aliasesStatus.textContent, /at most 20 aliases for My Studio/i);
   elements.aliasList.children[1].children[1].value = "Custom alias";
   await elements.saveAliasesBtn.listeners.click();
   assert.deepEqual(saved.studioHubAliases, [
@@ -180,6 +184,12 @@ async function main() {
   assert.deepEqual([...result.studioIds].sort(), ["old", "pixar"], "shared aliases must remain matched to the original card");
   assert.deepEqual([...context.getStudioSearchTerms("Constructor")], ["Constructor", "constructor alias"]);
   assert.deepEqual([...context.getStudioSearchTerms("__proto__")], ["__proto__", "prototype alias"]);
+  context.applyStudioAliases([{ name: "Pixar", aliases: Array.from({ length: 100 }, (_, index) => `Alias ${index}`) }]);
+  requests.length = 0;
+  await context.resolveStudioIdsByName("Pixar");
+  assert.equal(requests.length, 21, "legacy oversized alias lists must have bounded lookups");
+  assert.ok(requests.includes("Alias 19"));
+  assert.ok(!requests.includes("Alias 20"));
   const base = [{ Id: "base" }];
   const extra = [{ Id: "base" }, { Id: "extra" }];
   let renders = await checkTvModal(base, extra);

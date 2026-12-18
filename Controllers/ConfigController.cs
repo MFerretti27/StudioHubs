@@ -69,6 +69,7 @@ public sealed class ConfigController : ControllerBase
         if (incoming?.StudioHubAliases is not null)
         {
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var managedNames = new HashSet<string>(StudioHubsController.BuildAvailableManagedStudioNames(cfg), StringComparer.OrdinalIgnoreCase);
             foreach (var entry in incoming.StudioHubAliases)
             {
                 if (entry is null || string.IsNullOrWhiteSpace(entry.Name) || entry.Name.Trim().Length > 100 ||
@@ -76,6 +77,16 @@ public sealed class ConfigController : ControllerBase
                     entry.Aliases.Any(alias => string.IsNullOrWhiteSpace(alias) || alias.Trim().Length > 100))
                 {
                     return BadRequest(new { ok = false, error = "Studio names must be unique and each studio must have at least one alias. Names and aliases must be 1 to 100 characters." });
+                }
+
+                if (!managedNames.Contains(entry.Name.Trim()))
+                {
+                    return BadRequest(new { ok = false, error = "Aliases can only be saved for managed studios. Reload the page and try again." });
+                }
+
+                if (entry.Aliases.Count > 20)
+                {
+                    return BadRequest(new { ok = false, error = "Each studio can have at most 20 aliases." });
                 }
             }
 

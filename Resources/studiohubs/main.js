@@ -901,7 +901,7 @@ function getStudioSearchTerms(name, bypassAliases = false) {
 
   add(canonical);
   add(name);
-  aliases.forEach(add);
+  aliases.slice(0, 20).forEach(add);
   return out;
 }
 

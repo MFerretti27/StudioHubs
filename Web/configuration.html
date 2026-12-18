@@ -81,7 +81,7 @@
 
     <div class="studiohubs-card" style="margin-top: 24px;">
       <h2>Studio Aliases</h2>
-      <p class="studiohubs-muted">Aliases are alternate studio names used to find movies and shows. If an item's Studios metadata matches an alias, it appears under that studio card. Matching is case-insensitive. Select a studio to edit its aliases, one per line; for example, add <code>Pixar Animation Studios</code> under <code>Pixar</code>. Each studio needs at least one alias, and its card name always matches. Add or remove studios in Studio Management. Changes apply to everyone after Home is refreshed.</p>
+      <p class="studiohubs-muted">Aliases are alternate studio names used to find movies and shows. If an item's Studios metadata matches an alias, it appears under that studio card. Matching is case-insensitive. Select a studio to edit its aliases, one per line; for example, add <code>Pixar Animation Studios</code> under <code>Pixar</code>. Each studio needs 1 to 20 aliases, and its card name always matches. Add or remove studios in Studio Management. Changes apply to everyone after Home is refreshed.</p>
       <div id="aliasList" class="studiohubs-alias-list"></div>
       <div class="buttonContainer">
         <button id="saveAliasesBtn" type="button" class="raised button-submit" disabled>Save Aliases</button>
@@ -481,6 +481,15 @@
           row.open = true;
           row.querySelector("textarea").focus();
           setAliasesStatus("Enter at least one alias for " + empty.name + ".", false);
+          return;
+        }
+        const tooMany = entries.find(entry => entry.aliases.length > 20);
+        if (tooMany) {
+          const row = [...aliasListEl.querySelectorAll(".studiohubs-alias-entry")]
+            .find(item => item.dataset.studioName === tooMany.name);
+          row.open = true;
+          row.querySelector("textarea").focus();
+          setAliasesStatus("Enter at most 20 aliases for " + tooMany.name + ".", false);
           return;
         }
         saveAliasesBtn.disabled = true;
