@@ -949,6 +949,7 @@ namespace Jellyfin.Plugin.StudioHubs.Controllers
 
                 foreach (var removedName in removedCustomStudios)
                 {
+                    cfg.StudioHubAliases?.RemoveAll(entry => NameEquals(entry?.Name, removedName));
                     var videoEntry = videoEntries
                         .FirstOrDefault(entry => NameEquals(entry?.Name, removedName));
                     if (videoEntry is not null)
@@ -980,7 +981,7 @@ namespace Jellyfin.Plugin.StudioHubs.Controllers
             }
         }
 
-        private static List<string> BuildAvailableManagedStudioNames(StudioHubsConfiguration cfg)
+        internal static List<string> BuildAvailableManagedStudioNames(StudioHubsConfiguration cfg)
         {
             var names = new List<string>(BuiltInManagedStudioNames);
             names.AddRange(cfg.StudioHubsCustomStudios ?? new());

@@ -56,6 +56,41 @@ public class StudioHubsConfiguration : BasePluginConfiguration
 
     [JsonPropertyName("studioHubCustomStudioImageEntries")]
     public List<StudioHubCustomStudioImageEntry> StudioHubCustomStudioImageEntries { get; set; } = new();
+
+    [JsonPropertyName("studioHubAliases")]
+    public List<StudioHubAliasEntry> StudioHubAliases { get; set; } = new();
+
+    [JsonPropertyName("studioHubAliasesConfigured")]
+    public bool StudioHubAliasesConfigured { get; set; }
+
+    public static List<StudioHubAliasEntry> CreateDefaultAliases() => new()
+    {
+        new() { Name = "Marvel Studios", Aliases = new() { "marvel", "marvel entertainment", "marvel studios llc" } },
+        new() { Name = "Pixar", Aliases = new() { "pixar animation studios", "disney pixar" } },
+        new() { Name = "Walt Disney Pictures", Aliases = new() { "walt disney pictures", "walt disney animation studios", "walt disney studios motion pictures" } },
+        new() { Name = "Disney+", Aliases = new() { "disney plus", "disney+ originals", "disney plus originals" } },
+        new() { Name = "Apple TV+", Aliases = new() { "apple tv", "apple tv plus", "apple original", "apple originals", "apple tv+ originals", "apple studios" } },
+        new() { Name = "DC", Aliases = new() { "dc entertainment", "dc studios" } },
+        new() { Name = "Fox", Aliases = new() { "20th century fox", "20th century studios", "twentieth century fox", "twentieth century studios", "fox searchlight pictures", "searchlight pictures" } },
+        new() { Name = "Warner Bros. Pictures", Aliases = new() { "warner bros", "warner bros.", "warner brothers" } },
+        new() { Name = "Lucasfilm Ltd.", Aliases = new() { "lucasfilm", "lucasfilm ltd" } },
+        new() { Name = "Columbia Pictures", Aliases = new() { "columbia", "columbia pictures industries" } },
+        new() { Name = "Paramount Pictures", Aliases = new() { "paramount", "paramount pictures corporation" } },
+        new() { Name = "MGM Studios", Aliases = new() { "mgm", "metro goldwyn mayer", "metro-goldwyn-mayer", "metro-goldwyn-mayer studios", "amazon mgm studios" } },
+        new() { Name = "Sony Pictures", Aliases = new() { "sony", "sony pictures entertainment", "sony pictures classics", "sony pictures animation", "sony pictures television" } },
+        new() { Name = "DreamWorks Animation", Aliases = new() { "dreamworks", "dreamworks pictures" } },
+        new() { Name = "Amazon Prime", Aliases = new() { "amazon studios", "prime video", "amazon prime video", "amazon mgm studios" } },
+        new() { Name = "Lionsgate", Aliases = new() { "lions gate", "lions gate entertainment", "lions gate entertainment corp", "lions gate films" } }
+    };
+}
+
+public class StudioHubAliasEntry
+{
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = string.Empty;
+
+    [JsonPropertyName("aliases")]
+    public List<string> Aliases { get; set; } = new();
 }
 
 public class StudioHubVideoEntry
