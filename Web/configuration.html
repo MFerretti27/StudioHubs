@@ -60,6 +60,9 @@
     <div class="studiohubs-card" style="margin-top: 24px;">
       <h2>Studio Management</h2>
       <p class="studiohubs-muted">Configure studios for all users. These settings apply globally.</p>
+      <div class="studiohubs-warning" role="note">
+        <strong>Library content warning:</strong> Studio cards are hidden from a user's Home screen when that user has no movies or TV shows for that studio. Add the matching studio name or alias to item metadata to make the card appear for that user.
+      </div>
 
       <div class="studiohubs-add-studio">
         <label class="inputLabel" for="newStudioName">Add a studio card</label>
@@ -124,6 +127,14 @@
       border-radius: 8px;
       padding: 12px;
       background: rgba(0, 0, 0, 0.1);
+    }
+
+    #StudioHubsConfigPage .studiohubs-warning {
+      margin: 12px 0 16px;
+      padding: 10px 12px;
+      border-left: 4px solid #e4a11b;
+      border-radius: 6px;
+      background: rgba(228, 161, 27, 0.12);
     }
 
     #StudioHubsConfigPage .studiohubs-add-studio {

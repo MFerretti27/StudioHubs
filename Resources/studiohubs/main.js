@@ -15,7 +15,16 @@ const DEFAULT_ORDER = [
   "DreamWorks Animation",
   "Lionsgate",
   "Amazon Prime",
-  "Fox"
+  "Fox",
+  "A24",
+  "Blumhouse Productions",
+  "Blue Sky Studios",
+  "Studio Ghibli",
+  "Hulu",
+  "New Line Cinema",
+  "Happy Madison Productions",
+  "Legendary Pictures",
+  "Universal"
 ];
 
 const STUDIO_ALIASES = {
@@ -34,10 +43,26 @@ const STUDIO_ALIASES = {
   "sony pictures": ["sony", "sony pictures entertainment", "sony pictures classics", "sony pictures animation", "sony pictures television"],
   "dreamworks animation": ["dreamworks", "dreamworks pictures"],
   "amazon prime": ["amazon studios", "prime video", "amazon prime video", "amazon mgm studios"],
-  "lionsgate": ["lions gate", "lions gate entertainment", "lions gate entertainment corp", "lions gate films"]
+  "lionsgate": ["lions gate", "lions gate entertainment", "lions gate entertainment corp", "lions gate films"],
+  "a24": ["a24 films", "a24 film"],
+  "blumhouse productions": ["blumhouse", "blumhouse production"],
+  "blue sky studios": ["blue sky", "blue sky animation", "blue sky films"],
+  "studio ghibli": ["ghibli"],
+  "hulu": ["hulu originals"],
+  "new line cinema": ["new line", "new line productions", "newline cinema"],
+  "happy madison productions": ["happy madison", "happy madison productions llc", "happy madison inc"],
+  "legendary pictures": ["legendary", "legendary entertainment", "legendary television"]
 };
 
 const STUDIO_VIDEO_SLUGS = {
+  "A24": "a24",
+  "Blumhouse Productions": "blumhouse-productions",
+  "Blue Sky Studios": "blue-sky-studios",
+  "Studio Ghibli": "studio-ghibli",
+  "Hulu": "hulu",
+  "New Line Cinema": "new-line-cinema",
+  "Happy Madison Productions": "happy-madison-productions",
+  "Legendary Pictures": "legendary-pictures",
   "Marvel Studios": "marvel-studios",
   "Pixar": "pixar",
   "Walt Disney Pictures": "walt-disney-pictures",
@@ -59,6 +84,14 @@ const STUDIO_VIDEO_SLUGS = {
 };
 
 const STUDIO_LOGO_SLUGS = {
+  "A24": "a24",
+  "Blumhouse Productions": "blumhouse-productions",
+  "Blue Sky Studios": "blue-sky-studios",
+  "Studio Ghibli": "studio-ghibli",
+  "Hulu": "hulu",
+  "New Line Cinema": "new-line-cinema",
+  "Happy Madison Productions": "happy-madison-productions",
+  "Legendary Pictures": "legendary-pictures",
   "Marvel Studios": "marvel-studios",
   "Pixar": "pixar",
   "Walt Disney Pictures": "walt-disney-pictures",
@@ -80,6 +113,14 @@ const STUDIO_LOGO_SLUGS = {
 };
 
 const STUDIO_LOGO_EXTENSIONS = {
+  A24: "png",
+  "Blumhouse Productions": "png",
+  "Blue Sky Studios": "png",
+  "Studio Ghibli": "png",
+  Hulu: "png",
+  "New Line Cinema": "webp",
+  "Happy Madison Productions": "png",
+  "Legendary Pictures": "png",
   Fox: "png",
   "Apple TV+": "png",
   "MGM Studios": "png",
@@ -2014,15 +2055,55 @@ async function renderStudioHubs(force = false) {
         : null;
 
       let backdropUrl = null;
-      if (!logoUrl && userId && studioId) {
-        const items = await fetchStudioItems(userId, studioId).catch(() => []);
-        backdropUrl = pickBackdrop(items.find((i) => Array.isArray(i?.BackdropImageTags) && i.BackdropImageTags.length));
+      let resolvedStudioIds = studioId ? [studioId] : [];
+      if (userId) {
+        const resolved = await resolveStudioSectionIds(displayName || name, studioId, studioId ? [studioId] : [], isCustomStudio)
+          .catch(() => resolvedStudioIds);
+        resolvedStudioIds = normalizeStudioIdList(resolved);
+
+        const [movies, series] = await Promise.all([
+          fetchStudioItemsByTypes(userId, resolvedStudioIds, "Movie")
+            .catch(() => []),
+          fetchStudioItemsByTypes(userId, resolvedStudioIds, "Series")
+            .catch(() => []),
+        ]);
+
+        let allItems = [...(Array.isArray(movies) ? movies : []), ...(Array.isArray(series) ? series : [])];
+        if (allItems.length === 0) {
+          const [aliasMovies, aliasSeries] = await Promise.all([
+            fetchStudioItemsByTypesViaAliases(userId, displayName || name, "Movie", isCustomStudio)
+              .catch(() => []),
+            fetchStudioItemsByTypesViaAliases(userId, displayName || name, "Series", isCustomStudio)
+              .catch(() => []),
+          ]);
+          allItems = [...aliasMovies, ...aliasSeries];
+        }
+
+        if (allItems.length === 0) {
+          renderDebug.push({
+            inputName: String(name || ""),
+            displayName: String(displayName || ""),
+            manualStudioId,
+            resolvedStudioId: String(resolvedStudioIds[0] || ""),
+            resolvedStudioIds,
+            idSource,
+            href: "",
+            imageUrl: logoUrl,
+            videoUrl,
+            hiddenReason: "no-library-items",
+          });
+          continue;
+        }
+
+        if (!logoUrl && resolvedStudioIds.length) {
+          backdropUrl = pickBackdrop(allItems.find((i) => Array.isArray(i?.BackdropImageTags) && i.BackdropImageTags.length));
+        }
       }
 
       cardModels.push({
         displayName: displayName || name,
-        studioId,
-        studioIds: studioId ? [studioId] : [],
+        studioId: resolvedStudioIds[0] || studioId,
+        studioIds: resolvedStudioIds,
         isCustomStudio,
         logoUrl,
         backdropUrl,
@@ -2032,10 +2113,10 @@ async function renderStudioHubs(force = false) {
         inputName: String(name || ""),
         displayName: String(displayName || ""),
         manualStudioId,
-        resolvedStudioId: String(studioId || ""),
-        resolvedStudioIds: studioId ? [String(studioId)] : [],
+        resolvedStudioId: String(resolvedStudioIds[0] || studioId || ""),
+        resolvedStudioIds,
         idSource,
-        href: buildStudioHref(studioId, displayName || name, studioId ? [studioId] : []),
+        href: buildStudioHref(resolvedStudioIds[0] || studioId, displayName || name, resolvedStudioIds),
         imageUrl: logoUrl,
         videoUrl,
       });

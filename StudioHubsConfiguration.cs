@@ -80,7 +80,15 @@ public class StudioHubsConfiguration : BasePluginConfiguration
         new() { Name = "Sony Pictures", Aliases = new() { "sony", "sony pictures entertainment", "sony pictures classics", "sony pictures animation", "sony pictures television" } },
         new() { Name = "DreamWorks Animation", Aliases = new() { "dreamworks", "dreamworks pictures" } },
         new() { Name = "Amazon Prime", Aliases = new() { "amazon studios", "prime video", "amazon prime video", "amazon mgm studios" } },
-        new() { Name = "Lionsgate", Aliases = new() { "lions gate", "lions gate entertainment", "lions gate entertainment corp", "lions gate films" } }
+        new() { Name = "Lionsgate", Aliases = new() { "lions gate", "lions gate entertainment", "lions gate entertainment corp", "lions gate films" } },
+        new() { Name = "A24", Aliases = new() { "a24 films", "a24 film" } },
+        new() { Name = "Blumhouse Productions", Aliases = new() { "blumhouse", "blumhouse production" } },
+        new() { Name = "Blue Sky Studios", Aliases = new() { "blue sky", "blue sky animation", "blue sky films" } },
+        new() { Name = "Studio Ghibli", Aliases = new() { "ghibli" } },
+        new() { Name = "Hulu", Aliases = new() { "hulu originals" } },
+        new() { Name = "New Line Cinema", Aliases = new() { "new line", "new line productions", "newline cinema" } },
+        new() { Name = "Happy Madison Productions", Aliases = new() { "happy madison", "happy madison productions llc", "happy madison inc" } },
+        new() { Name = "Legendary Pictures", Aliases = new() { "legendary", "legendary entertainment", "legendary television" } }
     };
 }
 

@@ -63,7 +63,15 @@ namespace Jellyfin.Plugin.StudioHubs.Controllers
             "Lionsgate",
             "Amazon Prime",
             "Fox",
-            "Universal"
+            "Universal",
+            "A24",
+            "Blumhouse Productions",
+            "Blue Sky Studios",
+            "Studio Ghibli",
+            "Hulu",
+            "New Line Cinema",
+            "Happy Madison Productions",
+            "Legendary Pictures"
         };
         private readonly IUserManager _users;
 
