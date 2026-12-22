@@ -1257,8 +1257,100 @@ namespace Jellyfin.Plugin.StudioHubs.Controllers
             cfg.StudioHubManualEntries ??= new();
             cfg.StudioHubVideoEntries ??= new();
             cfg.StudioHubCustomStudioImageEntries ??= new();
+            cfg.StudioHubVisibilityEntries ??= new();
+            cfg.StudioHubsCustomStudios ??= new();
+            cfg.StudioHubsEnabledStudios ??= new();
+            cfg.StudioHubsStudioOrder ??= new();
+            cfg.StudioHubAliases ??= new();
 
             var changed = false;
+
+            // Built-in studios replace manually-created custom cards with the same name.
+            // Preserve their enabled/order state and uploaded media, then remove the duplicate custom entry.
+            var builtInNames = new HashSet<string>(BuiltInManagedStudioNames, StringComparer.OrdinalIgnoreCase);
+            var duplicateCustomNames = cfg.StudioHubsCustomStudios
+                .Where(name => builtInNames.Contains(NormalizeCollectionName(name)))
+                .Select(NormalizeCollectionName)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (duplicateCustomNames.Count > 0)
+            {
+                foreach (var customName in duplicateCustomNames)
+                {
+                    var canonicalName = BuiltInManagedStudioNames
+                        .FirstOrDefault(name => NameEquals(name, customName));
+                    if (string.IsNullOrWhiteSpace(canonicalName)) continue;
+
+                    var customAliasEntry = cfg.StudioHubAliases
+                        .FirstOrDefault(entry => NameEquals(entry?.Name, customName));
+                    if (customAliasEntry?.Aliases is { Count: > 0 })
+                    {
+                        var canonicalAliasEntry = cfg.StudioHubAliases
+                            .FirstOrDefault(entry => NameEquals(entry?.Name, canonicalName));
+                        if (canonicalAliasEntry is null)
+                        {
+                            canonicalAliasEntry = new StudioHubAliasEntry { Name = canonicalName };
+                            cfg.StudioHubAliases.Add(canonicalAliasEntry);
+                        }
+
+                        foreach (var alias in customAliasEntry.Aliases
+                            .Concat(canonicalAliasEntry.Aliases)
+                            .Where(alias => !string.IsNullOrWhiteSpace(alias)))
+                        {
+                            var cleanAlias = NormalizeCollectionName(alias);
+                            if (!canonicalAliasEntry.Aliases.Any(existing =>
+                                string.Equals(NormalizeCollectionName(existing), cleanAlias, StringComparison.OrdinalIgnoreCase)))
+                            {
+                                canonicalAliasEntry.Aliases.Add(cleanAlias);
+                            }
+                        }
+
+                        canonicalAliasEntry.Aliases = canonicalAliasEntry.Aliases
+                            .Where(alias => !string.IsNullOrWhiteSpace(alias))
+                            .Select(NormalizeCollectionName)
+                            .Distinct(StringComparer.OrdinalIgnoreCase)
+                            .ToList();
+                        cfg.StudioHubAliases.Remove(customAliasEntry);
+                    }
+
+                    // Plugin-provided bundled media takes precedence over manually uploaded files.
+                    // Remove duplicate custom image/video entries and keep the user's aliases only.
+                    foreach (var videoEntry in cfg.StudioHubVideoEntries
+                        .Where(entry => NameEquals(entry?.Name, customName)).ToList())
+                    {
+                        cfg.StudioHubVideoEntries.Remove(videoEntry);
+                    }
+
+                    foreach (var imageEntry in cfg.StudioHubCustomStudioImageEntries
+                        .Where(entry => NameEquals(entry?.Name, customName)).ToList())
+                    {
+                        cfg.StudioHubCustomStudioImageEntries.Remove(imageEntry);
+                    }
+
+                    foreach (var visibilityEntry in cfg.StudioHubVisibilityEntries)
+                    {
+                        visibilityEntry.HiddenNames = RenameVisibilityNameList(visibilityEntry.HiddenNames, customName, canonicalName);
+                        visibilityEntry.OrderNames = RenameVisibilityNameList(visibilityEntry.OrderNames, customName, canonicalName);
+                    }
+
+                    RenameManagedStudioName(cfg.StudioHubsEnabledStudios, customName, canonicalName);
+                    RenameManagedStudioName(cfg.StudioHubsStudioOrder, customName, canonicalName);
+                }
+
+                var remainingCustomNames = cfg.StudioHubsCustomStudios
+                    .Where(name => !duplicateCustomNames.Any(duplicate =>
+                        NameEquals(duplicate, name)))
+                    .ToList();
+                if (remainingCustomNames.Count != cfg.StudioHubsCustomStudios.Count)
+                {
+                    cfg.StudioHubsCustomStudios = remainingCustomNames;
+                    changed = true;
+                }
+
+                changed = true;
+            }
+
             var logosDir = plugin.GetStorageDirectory("studio-hub-logos");
             var videosDir = plugin.GetStorageDirectory("studio-hub-videos");
             var customImagesDir = plugin.GetStorageDirectory("custom-studio-images");
@@ -1365,6 +1457,42 @@ namespace Jellyfin.Plugin.StudioHubs.Controllers
             }
 
             return changed;
+        }
+
+        private static void RenameManagedStudioName(List<string> names, string oldName, string newName)
+        {
+            if (names is null) return;
+
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var renamed = new List<string>();
+            foreach (var name in names)
+            {
+                var cleanName = NormalizeCollectionName(name);
+                if (NameEquals(cleanName, oldName)) cleanName = newName;
+                if (!string.IsNullOrWhiteSpace(cleanName) && seen.Add(cleanName))
+                {
+                    renamed.Add(cleanName);
+                }
+            }
+
+            names.Clear();
+            names.AddRange(renamed);
+        }
+
+        private static List<string> RenameVisibilityNameList(List<string>? names, string oldName, string newName)
+        {
+            var renamed = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var name in names ?? new List<string>())
+            {
+                var cleanName = NormalizeCollectionName(name);
+                if (NameEquals(cleanName, oldName)) cleanName = newName;
+                if (!string.IsNullOrWhiteSpace(cleanName) && seen.Add(cleanName))
+                {
+                    renamed.Add(cleanName);
+                }
+            }
+            return renamed;
         }
 
         private static string GetImageMimeType(string fileName)
